@@ -43,6 +43,20 @@ class UserPortalTests(unittest.TestCase):
         self.client.cookies.clear()
         self.assertEqual(self.client.post('/api/auth/login',json={'username':'alice','password':'wrong'}).status_code,401)
         self.assertEqual(self.client.post('/api/auth/login',json={'username':'alice','password':'a secure passphrase'}).status_code,200)
+
+    def test_workspace_markup_is_not_cached_across_updates_or_accounts(self):
+        self.register()
+        for path in ['/login','/my-plots','/cadastral-evidence']:
+            response=self.client.get(path)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['cache-control'],'no-store')
+            self.assertIn('Cookie',response.headers['vary'])
+        with self.factory() as db:
+            db.scalar(select(User).where(User.external_id=='alice')).role='reviewer';db.commit()
+        for path in ['/fra','/staff-services']:
+            response=self.client.get(path)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['cache-control'],'no-store')
     def test_owner_isolation_and_closed_persisted_geometry(self):
         self.register(); response=self.client.post('/api/user/plots',json=self.boundary()); self.assertEqual(response.status_code,201)
         plot=response.json(); ring=plot['geometry']['coordinates'][0][0]

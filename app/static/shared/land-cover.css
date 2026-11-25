@@ -11,3 +11,4 @@
 .land-cover-downloads { display: flex; gap: 12px; flex-wrap: wrap; }
 .land-cover-dialog button:focus-visible, .land-cover-dialog a:focus-visible { outline: 3px solid #b77220; outline-offset: 3px; }
 @media (max-width: 600px) { .land-cover-dialog { padding: 14px; } .land-cover-table { font-size: .75rem; } .land-cover-map { height: 250px; } }
+.land-cover-dialog progress { display:block; width:min(100%, 28rem); margin: .5rem 0 1rem; }

@@ -1,6 +1,6 @@
 """Boundary -> Sentinel-2 -> model -> private results -> explicit human review."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 
@@ -73,6 +73,19 @@ def request_analysis(db, *, target_type, target, actor_id, start_date, end_date)
     return analysis
 
 
+def queue_approved_submission(db, submission, *, actor_id):
+    """Enqueue in the approval transaction; roll back both if either cannot save."""
+    existing=db.scalar(select(LandCoverAnalysis).where(
+        LandCoverAnalysis.target_type=="plot_submission",LandCoverAnalysis.target_id==submission.id,
+        LandCoverAnalysis.parameters_json["trigger"].as_string()=="plot_approval").limit(1))
+    if existing:return existing
+    day = (submission.reviewed_at or utcnow()).date()
+    analysis=request_analysis(db, target_type="plot_submission", target=submission,
+        actor_id=actor_id, start_date=day-timedelta(days=90), end_date=day-timedelta(days=1))
+    analysis.parameters_json={**analysis.parameters_json,"trigger":"plot_approval"}
+    return analysis
+
+
 def current_target(db, analysis, *, lock=False):
     model = FRAClaim if analysis.target_type == "fra_claim" else PlotSubmission
     query = select(model).where(model.id == analysis.target_id).execution_options(populate_existing=True)
@@ -96,7 +109,7 @@ def default_stac():
         allowed_collections={"sentinel-2-l1c", "sentinel-2-l2a"}, max_pages=2, max_results=5)
 
 
-def run_analysis(db, job, *, stac=None, reader=None, predictor=None, storage=None):
+def run_analysis(db, job, *, stac=None, reader=None, predictor=None, storage=None, progress=None):
     analysis = db.scalar(select(LandCoverAnalysis).where(LandCoverAnalysis.processing_job_id == job.id))
     if analysis is None:
         raise LandCoverError("Land-cover analysis not found for this job.")
@@ -104,11 +117,14 @@ def run_analysis(db, job, *, stac=None, reader=None, predictor=None, storage=Non
     if analysis.state in {"completed", "insufficient_imagery", "insufficient_resolution"}:
         return {"analysis_id": str(analysis.id), "status": analysis.state}
     settings = get_settings()
+    report = progress or (lambda **values: None)
+    report(stage="model_loading", percent=2)
     # Load verified weights before making remote raster requests; never fall back to synthetic output.
-    predictor = predictor or DynamicWorldPredictor(settings.land_cover_weights_path)
+    predictor = predictor or DynamicWorldPredictor(settings.land_cover_weights_path, device=settings.land_cover_device)
     stac, storage = stac or default_stac(), storage or create_storage(settings)
     reader = reader or SentinelLandCoverReader(max_pixels=settings.land_cover_max_pixels)
     params = analysis.parameters_json
+    report(stage="imagery_search", percent=5)
     selected = discover_scene_pair(stac, analysis.geometry_json, params)
     if selected is None:
         analysis.state = "insufficient_imagery"
@@ -116,6 +132,7 @@ def run_analysis(db, job, *, stac=None, reader=None, predictor=None, storage=Non
         analysis.revision += 1
         return {"analysis_id": str(analysis.id), "status": analysis.state}
     scene, quality = selected
+    report(stage="imagery_retrieval", percent=10)
     raw, inside, valid, profile = reader.read(scene.private_asset_references, analysis.geometry_json,
                                             quality.private_asset_references["scl"])
     if int(valid.sum()) < 9:
@@ -124,7 +141,11 @@ def run_analysis(db, job, *, stac=None, reader=None, predictor=None, storage=Non
             "warnings": ["Fewer than nine clear 10 m pixel centres fall within this boundary. No land-cover result was inferred."]}
         analysis.revision += 1
         return {"analysis_id": str(analysis.id), "status": analysis.state}
-    probabilities = predictor.predict(raw)
+    report(stage="segmentation", percent=30, completed_patches=0, total_patches=((raw.shape[1]+255)//256)*((raw.shape[2]+255)//256))
+    def patch_progress(completed, total):
+        report(stage="segmentation", percent=30+int(55*completed/total), completed_patches=completed, total_patches=total)
+    probabilities = predictor.predict(raw, on_progress=patch_progress) if progress else predictor.predict(raw)
+    report(stage="output_preparation", percent=90)
     labels, summary, features = summarize(probabilities, inside, valid, profile, analysis.geometry_json)
     current_target(db, analysis, lock=True)
     written = []
@@ -184,7 +205,19 @@ def discover_scene_pair(stac, geometry, parameters):
 
 def job_handler(db, job):
     try:
-        return run_analysis(db, job)
+        from sqlalchemy import update
+        from sqlalchemy.orm import sessionmaker
+        # Use short independent transactions so readers see progress while the
+        # main worker retains its leased task. Fence updates by the lease token.
+        factory = sessionmaker(bind=db.get_bind())
+        def progress(**values):
+            values["updated_at"] = utcnow().isoformat()
+            with factory() as session:
+                session.execute(update(ProcessingJob).where(ProcessingJob.id==job.id,
+                    ProcessingJob.state=="running", ProcessingJob.lease_token==job.lease_token)
+                    .values(result_json={"progress":values}))
+                session.commit()
+        return run_analysis(db, job, progress=progress)
     except LandCoverError as error:
         raise JobExecutionError("land_cover_unavailable", str(error), retriable=False) from error
     except STACProviderError as error:
@@ -207,6 +240,7 @@ def analysis_json(db, analysis):
     return {"id": str(analysis.id), "target_type": analysis.target_type, "target_id": str(analysis.target_id),
         "boundary_version": analysis.boundary_version, "current_boundary": current_boundary,
         "state": state, "revision": analysis.revision,
+        "progress": progress_json(job, state),
         "review_state": analysis.review_state, "review_note": analysis.review_note,
         "model_version": analysis.model_version, "parameters": analysis.parameters_json,
         "summary": analysis.summary_json, "features": analysis.features_json,
@@ -216,6 +250,17 @@ def analysis_json(db, analysis):
         "artifacts": {kind: f"/api/land-cover/{analysis.id}/artifacts/{kind}" for kind in analysis.artifact_keys_json},
         "geojson_url": f"/api/land-cover/{analysis.id}/geojson", "report_url": f"/api/land-cover/{analysis.id}/report",
         "warning": WARNING}
+
+
+def progress_json(job, state):
+    if state == "completed":
+        return {"stage":"completed", "percent":100}
+    if state in {"queued", "retry_wait"}:
+        return {"stage":state, "percent":0}
+    result = (job.result_json or {}).get("progress", {}) if job else {}
+    if state in {"failed", "quarantined", "insufficient_imagery", "insufficient_resolution"}:
+        return {**result, "stage":state}
+    return result or {"stage":state, "percent":0}
 
 
 def review_analysis(db, analysis, *, actor_id, state, note, expected_revision):

@@ -113,7 +113,7 @@ class SentinelLandCoverReader:
 
 
 class DynamicWorldPredictor:
-    def __init__(self, weights_path):
+    def __init__(self, weights_path, *, device="auto"):
         if not weights_ready(weights_path):
             raise LandCoverError("Install the checksum-verified Dynamic World weights first.")
         try:
@@ -121,10 +121,21 @@ class DynamicWorldPredictor:
         except ImportError as error:
             raise LandCoverError("Install requirements-ml.txt in the worker environment.") from error
         from app.services.vendor.dynamic_world import DynamicWorld
+        if device not in {"auto", "cpu", "cuda"}:
+            raise LandCoverError("Choose auto, cpu or cuda for inference.")
+        selected = "cuda" if device != "cpu" and torch.cuda.is_available() else "cpu"
         self.model = DynamicWorld.from_pretrained(weights_path)
-        self.runtime = {"torch": torch.__version__, "device": "cpu", "numpy": np.__version__}
+        try:
+            self.model.to(selected)
+        except (RuntimeError, AssertionError):
+            if selected != "cuda":
+                raise
+            selected = "cpu"
+            self.model.to(selected)
+        self.device = selected
+        self.runtime = {"torch": torch.__version__, "device": selected, "requested_device":device, "numpy": np.__version__}
 
-    def predict(self, raw):
+    def predict(self, raw, *, on_progress=None):
         import torch
         if raw.ndim != 3 or raw.shape[0] != len(BAND_KEYS):
             raise LandCoverError("Dynamic World requires all nine bands in the documented order.")
@@ -134,6 +145,8 @@ class DynamicWorldPredictor:
         x = 1 / (1 + np.exp(-(x * 5 - 1)))
         _, height, width = x.shape
         probabilities = np.empty((9, height, width), dtype="float32")
+        total = ((height+255)//256)*((width+255)//256)
+        completed = 0
         # Halo context avoids artificial seams; even origins preserve downsample alignment.
         with torch.inference_mode():
             for y in range(0, height, 256):
@@ -143,8 +156,21 @@ class DynamicWorldPredictor:
                     patch = x[:, y0:min(y1 + 32, height), x0:min(x1 + 32, width)]
                     pad_h, pad_w = max(0, 4-patch.shape[1]), max(0, 4-patch.shape[2])
                     patch = np.pad(patch, ((0, 0), (0, pad_h), (0, pad_w)), mode="edge")
-                    out = self.model(torch.from_numpy(patch.copy()).unsqueeze(0)).softmax(dim=1)[0].cpu().numpy()
+                    tensor = torch.from_numpy(patch.copy()).unsqueeze(0)
+                    try:
+                        out = self.model(tensor.to(getattr(self,"device","cpu"))).softmax(dim=1)[0].cpu().numpy()
+                    except (RuntimeError, AssertionError):
+                        if getattr(self,"device","cpu") != "cuda":
+                            raise
+                        # Retry the same patch on CPU; retain the fallback in provenance.
+                        self.device = "cpu"
+                        self.model.to("cpu")
+                        self.runtime.update(device="cpu", fallback="cuda_inference_failed")
+                        out = self.model(tensor.cpu()).softmax(dim=1)[0].numpy()
                     probabilities[:, y:y1, col:x1] = out[:, y-y0:y1-y0, col-x0:x1-x0]
+                    completed += 1
+                    if on_progress:
+                        on_progress(completed,total)
         if not np.isfinite(probabilities).all():
             raise LandCoverError("Model returned non-finite probabilities.")
         return probabilities

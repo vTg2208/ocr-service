@@ -1,6 +1,13 @@
 # Project implementation and readiness
 
-Updated 14 November 2026 on `feature/open-source-model-integrations`.
+Updated 16 November 2026 on `feature/open-source-model-integrations`.
+
+For installation, owner/staff manual acceptance checks, troubleshooting and a
+15-minute presentation sequence, use [Manual testing and showcase](MANUAL_TEST_AND_SHOWCASE.md).
+The [automatic parcel-analysis update](AUTOMATIC_PARCEL_ANALYSIS.md) covers
+approval-triggered jobs, persisted progress, private Atlas overlays, owner
+summaries, paginated staff queues, device fallback and the remaining exact
+twelve-band/four-class checkpoint requirement.
 
 ## Implemented software
 
@@ -9,13 +16,49 @@ Updated 14 November 2026 on `feature/open-source-model-integrations`.
 | OCR/archive/cases | Existing document intake, entity extraction, review, decisions, versioned geometry and title records |
 | Evidence overlays | New OCR runs preserve the processed PNG frame, its exact dimensions and checksum. Reviewer-only routes serve page/field metadata, images and original downloads. Tests compare stored pixels against preprocessing and reject tampered artifacts. Older runs without saved frames remain explicitly unavailable. |
 | Satellite inference | Pinned pretrained Dynamic World runs on actual nine-band Sentinel-2 imagery, with matched SCL masks, private inputs/results, provenance and human review |
-| Personal plot workflow | Draw/save/submit, independent staff approval, shared Atlas snapshots, real analysis requests, private assistance and correspondence |
+| Personal plot workflow | Draw/save/submit, independent staff approval atomically queues analysis, shared Atlas snapshots, historical requests, private assistance and correspondence |
+| Analysis progress and dashboards | Persisted stages and patch counts, owner coverage/class summaries, owner/staff-only Community Atlas class overlays and paginated registry actions |
 | Atlas/assets/DSS/reports | Working interfaces are exposed; reviewed model observations feed the existing FRA asset and fact pipeline |
 | OIDC | Authorization code + S256 PKCE, state/nonce, signed ID-token verification, fixed issuer/audience, and operator-provisioned identities. Tests use actual RSA-signed ID tokens against an isolated HTTP transport. Provider role claims never grant application roles. |
 | Shared request quotas | Redis atomic Lua INCR/EXPIRE, stable authenticated identity buckets, expiry and fail-closed errors. Tests verify two instances share one quota. Compose includes an internal Redis service. |
 | Email/SMS verification | SMTP with TLS and Twilio with authenticated, bounded HTTPS requests. Challenge digests, expiry, retry limits, ownership, and the original delivery method are persisted. Terminal challenges remain development-only. |
 | Data migrations | Single head `20261114_0019`, including satellite analyses, persisted OTP delivery method and saved OCR pages |
 | Demonstration data | Existing synthetic FRA, cadastral and community fixtures plus explicitly labelled mock evaluation samples. Mock metrics are marked ineligible as real benchmarks and mixed real/mock evaluations are rejected. |
+
+## Signup availability fix
+
+The live local backend was observed blocked inside Paddle PDF recognition on
+the ASGI event loop, preventing signup and even liveness responses. OCR now
+runs in a thread pool with serialized access to the shared predictor. A
+concurrency regression verifies that health and account creation finish while
+an OCR request remains in progress. The local API was restarted with this fix;
+its health, database readiness and signup duplicate checks passed. Existing
+database records and the separate worker were retained. An interrupted
+interactive document upload may need to be submitted again.
+
+The signup form disables inactive fields, explains password requirements and
+shows field-validation/server errors. Chromium validation now also creates a
+new account through the form and checks duplicate feedback: 20 browser checks
+pass with no JavaScript errors. The JavaScript suite now passes 97 tests.
+
+## Community workspace cache compatibility
+
+The reported `Cannot read properties of null (reading 'replaceChildren')`
+error was reproduced by loading older workspace HTML with the newer portal
+script: the older HTML did not contain the satellite dashboard container.
+The portal now restores the additive dashboard/Atlas containers when needed,
+and workspace HTML responses use `Cache-Control: no-store` with identity-aware
+`Vary` headers. Static assets continue to revalidate. Refresh buttons clear
+obsolete status messages rather than leaving a permanent refreshing banner.
+
+The browser validator now fails on visible application error banners as well
+as uncaught JavaScript errors. It covers empty accounts at desktop/phone widths,
+older cached markup, profile saving, private owner/staff correspondence and
+document-assisted staff mapping. The latest expanded run passed 20 checks;
+navigation-cancelled requests are recorded separately from active-page errors.
+The JavaScript suite passes 97 tests, including a markup/element-ID contract
+check. The screenshot of the repaired empty state is generated at
+`tmp/community-complete-browser/empty-saved-plots.png`.
 
 ## Production configuration
 
@@ -70,12 +113,13 @@ The browser command creates an isolated temporary database, runs explicitly
 synthetic fixtures, exercises real browser controls and API responses, saves
 screenshots and `tmp/browser-validation/validation.json`, and shuts down its
 own server. It does not change the application's database. The current browser
-run passed nine workflow/rendering checks with no JavaScript errors. External
+run passed twenty workflow/rendering checks with no JavaScript errors. External
 font requests were blocked so the run also checks system-font fallbacks.
 
-The final full backend run passed 521 tests with 15 service-dependent skips,
-including the new evidence/metadata and mock-evaluation checks. The JavaScript
-suite passed 93 tests. An isolated native PostgreSQL 16.16/PostGIS 3.7.0 run passed
+The latest full backend run passed 529 tests with 15 service-dependent skips,
+including approval atomicity, progress fencing, queue pagination, device fallback,
+OCR/signup concurrency, evidence/metadata and mock-evaluation checks. The JavaScript
+suite passed 97 tests. An isolated native PostgreSQL 16.16/PostGIS 3.7.0 run previously passed
 263 tests and Alembic schema-drift checks, exercising the existing spatial,
 concurrency, worker, Atlas and DSS regression targets. That native run used
 portable official Windows binaries, not Docker. The test server was bound only

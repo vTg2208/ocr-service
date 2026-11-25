@@ -19,3 +19,5 @@ input { border: 1px solid var(--rule); padding: 10px 12px; background: white; bo
 
 /* Plot progress: stored review state, with analysis pending until connected. */
 .plot-timeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:18px 0}.plot-timeline li{border-top:4px solid #d7ded8;padding:10px 4px;color:#667269}.plot-timeline li.done{border-color:#236744;color:#174d34}.plot-timeline li.current{border-color:#b77220;color:#704711}.plot-timeline li.attention{border-color:#b33832;color:#932f29}.plot-timeline small{display:block;margin-top:5px}.plot-timeline strong{font-size:13px}#staffMappingSection{border-top:1px solid #d7ded8;margin-top:24px;padding-top:20px}#staffDrawMap{height:360px}#profilePlotStatus{margin-top:24px}@media(max-width:650px){.plot-timeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#dashboardAnalyses progress, #plotWorkflowList progress { display: block; width: min(100%, 24rem); margin: .5rem 0 1rem; }

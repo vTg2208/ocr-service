@@ -89,7 +89,7 @@ class LandCoverJourneyTests(unittest.TestCase):
         plot = self.plot(self.alice)
         submission = self.review(self.submit(self.alice, plot))
         url = f"/api/user/plots/{plot['id']}/land-cover"
-        response = self.alice.post(url, json={"start_date": "2026-01-01", "end_date": "2026-01-30"})
+        response = self.alice.post(url, json={})
         self.assertEqual(response.status_code, 202, response.text)
         return plot, submission, response.json(), url
 
@@ -103,7 +103,7 @@ class LandCoverJourneyTests(unittest.TestCase):
 
     def test_plot_to_worker_private_results_review_and_owner_resources(self):
         plot, submission, analysis, url = self.request()
-        duplicate = self.alice.post(url, json={"start_date": "2026-01-01", "end_date": "2026-01-30"}).json()
+        duplicate = self.alice.post(url, json={}).json()
         self.assertEqual(duplicate['id'], analysis['id'])
         self.assertEqual(self.bob.get(url).status_code, 404)
         self.assertEqual(self.alice.get('/api/user/dashboard').json()['plot_workflows'][0]['analysis_status'], 'queued')
@@ -138,7 +138,10 @@ class LandCoverJourneyTests(unittest.TestCase):
         self.assertEqual(self.bob.get('/api/user/resources').json()['items'], [])
         workflow = self.alice.get('/api/user/dashboard').json()['plot_workflows'][0]
         self.assertEqual(workflow['steps'][3]['state'], 'done')
-        self.assertNotIn('land_cover', self.bob.get('/api/user/atlas').text)
+        self.assertNotIn('analysis', self.bob.get('/api/user/atlas').json()['features'][0]['properties'])
+        own_atlas=self.alice.get('/api/user/atlas').json()['features'][0]['properties']['analysis']
+        self.assertEqual(own_atlas['review_state'],'verified')
+        self.assertEqual(own_atlas['progress']['percent'],100)
 
     def test_unapproved_boundary_dates_and_wrong_owner_are_rejected(self):
         plot = self.plot(self.alice)
@@ -160,6 +163,19 @@ class LandCoverJourneyTests(unittest.TestCase):
             'state':'verified', 'note':'Cannot publish superseded evidence', 'expected_revision':result['revision']})
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.alice.get('/api/user/resources').json()['items'], [])
+
+    def test_verified_old_resources_leave_current_dashboard_after_new_boundary_approval(self):
+        plot,_,analysis,_=self.request();self.process(analysis)
+        detail_url='/api/land-cover/'+analysis['id'];detail=self.alice.get(detail_url).json()
+        result=self.staff.post(detail_url+'/review',json={'state':'verified','note':'Checked source','expected_revision':detail['revision']})
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(len(self.alice.get('/api/user/resources').json()['items']),2)
+        changed=self.alice.put('/api/user/plots/'+plot['id'],json={'name':'New revision','coordinates':[
+            [78.14,11.66],[78.142,11.66],[78.142,11.661],[78.14,11.661]],'expected_revision':1}).json()
+        self.review(self.submit(self.alice,changed))
+        self.assertEqual(self.alice.get('/api/user/resources').json()['items'],[])
+        self.assertEqual(self.alice.get('/api/user/dashboard').json()['counts']['verified_resources'],0)
+        with self.factory() as db:self.assertEqual(len(db.scalars(select(UserResource)).all()),2)
 
     def test_missing_clear_pixels_and_missing_scenes_do_not_invent_results(self):
         _, _, analysis, _ = self.request()
@@ -244,6 +260,27 @@ class LandCoverJourneyTests(unittest.TestCase):
 
 
 class RasterContractTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Optional torch runtime required')
+    def test_tiling_reports_completed_patches_and_cuda_failure_falls_back_to_cpu(self):
+        import torch
+        class TinyModel:
+            def to(self,device):return self
+            def __call__(self,x):return torch.zeros((1,9,*x.shape[2:]))
+        predictor=DynamicWorldPredictor.__new__(DynamicWorldPredictor)
+        predictor.model=TinyModel();predictor.device='cuda';predictor.runtime={'device':'cuda'}
+        original_to=torch.Tensor.to
+        def bounded_to(tensor,*args,**kwargs):
+            if args and args[0]=='cuda':raise RuntimeError('Synthetic CUDA allocation failure')
+            return original_to(tensor,*args,**kwargs)
+        updates=[]
+        with patch.object(torch.Tensor,'to',bounded_to):
+            result=predictor.predict(np.ones((9,260,260),dtype='float32'),on_progress=lambda done,total:updates.append((done,total)))
+        self.assertEqual(updates,[(1,4),(2,4),(3,4),(4,4)])
+        self.assertEqual(predictor.runtime['device'],'cpu')
+        self.assertEqual(predictor.runtime['fallback'],'cuda_inference_failed')
+        self.assertEqual(result.shape,(9,260,260))
+        np.testing.assert_allclose(result.sum(axis=0),1,atol=1e-6)
+
     def test_clouds_nodata_and_boundary_pixels_are_excluded_from_statistics(self):
         inside = np.ones((10,10),dtype=bool)
         valid = inside.copy(); valid[:5] = False

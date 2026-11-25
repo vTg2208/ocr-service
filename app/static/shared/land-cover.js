@@ -67,6 +67,11 @@
     }
     const summary = analysis.summary || {};
     nodes.results.append(el('h3', `${analysis.state.replaceAll('_', ' ')} · ${analysis.review_state.replaceAll('_', ' ')}`));
+    if(analysis.progress){
+      const p=analysis.progress;
+      nodes.results.append(el('p',`${p.stage.replaceAll('_',' ')} · ${p.percent||0}%${p.total_patches?` · ${p.completed_patches||0}/${p.total_patches} patches`:''}`));
+      const bar=el('progress');bar.max=100;bar.value=p.percent||0;bar.setAttribute('aria-label','Analysis progress');nodes.results.append(bar);
+    }
     nodes.results.append(el('p', `${analysis.model_version} · ${analysis.provenance?.acquired_at ? new Date(analysis.provenance.acquired_at).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}) : 'Acquisition pending'}`, 'muted'));
     if (analysis.error) nodes.results.append(el('p', analysis.error));
     if (analysis.current_boundary === false) nodes.results.append(el('p', 'This result describes an older boundary. Retain it as historical evidence; request analysis of the current approved boundary.'));
@@ -136,6 +141,7 @@
       const [data, user] = await Promise.all([FRAApi.request(path), FRAApi.request('/api/auth/session')]);
       if (version !== selection || !dialog.open) return;
       render(data.items, ['reviewer', 'admin'].includes(user.role), version);
+      message(data.items.some(item=>['queued','running'].includes(item.state)) ? 'Background analysis is in progress. This view refreshes automatically.' : 'Satellite evidence loaded.');
       if (data.items.some(item => ['queued', 'running'].includes(item.state))) timer = setTimeout(() => load(version), 10000);
     } catch (error) { if (version === selection) message(error.message); }
   }

@@ -99,7 +99,7 @@ def user_publications(kind:str|None=None,user:AuthenticatedUser=Depends(get_curr
 
 @router.get('/api/user/resources',response_model=ItemsResponse)
 def my_resources(user:AuthenticatedUser=Depends(get_current_user),db:Session=Depends(get_db)):
-    return {'items':[service.resource_json(r) for r in db.scalars(select(UserResource).where(UserResource.owner_id==user.id,UserResource.verification_state=='verified').order_by(UserResource.observed_at.desc()))]}
+    return {'items':[service.resource_json(r) for r in db.scalars(select(UserResource).where(UserResource.owner_id==user.id,UserResource.verification_state=='verified').order_by(UserResource.observed_at.desc())) if service.current_resource(db,r)]}
 
 @router.post('/api/user/tickets',response_model=dict,status_code=201)
 def create_ticket(payload:TicketInput,user:AuthenticatedUser=Depends(get_current_user),db:Session=Depends(get_db)):
@@ -177,6 +177,12 @@ def review_submission(submission_id:uuid.UUID,payload:ReviewInput,user:Authentic
     # One plot lock orders concurrent review of different snapshots.
     db.scalar(select(UserPlot).where(UserPlot.id==s.plot_id).with_for_update())
     db.refresh(s)
+    if (s.status=='approved' and payload.status=='approved' and s.reviewed_by==user.id
+        and s.review_note==payload.note and payload.expected_revision in {s.revision,s.revision-1}):
+        from app.services.land_cover import queue_approved_submission
+        queue_approved_submission(db,s,actor_id=user.id)
+        db.commit()
+        return service.submission_review_json(db,s)
     if s.status not in {'submitted','under_review'}:raise HTTPException(409,'This review is final. The owner must edit and resubmit a new revision.')
     if payload.status=='approved':
         published=db.scalars(select(PlotSubmission).where(PlotSubmission.plot_id==s.plot_id,PlotSubmission.status=='approved')).all()
@@ -187,6 +193,10 @@ def review_submission(submission_id:uuid.UUID,payload:ReviewInput,user:Authentic
             p.status='superseded';p.revision+=1;p.reviewed_at=utcnow();p.reviewed_by=user.id
             p.review_note=(p.review_note+' ' if p.review_note else '')+'Superseded by an approved newer plot revision.'
     reserve(db,PlotSubmission,s.id,payload.expected_revision,{'status':payload.status,'review_note':payload.note,'reviewed_by':user.id,'reviewed_at':utcnow()})
+    if payload.status=='approved':
+        from app.services.land_cover import queue_approved_submission
+        db.refresh(s)
+        queue_approved_submission(db,s,actor_id=user.id)
     audit(db,user,'plot_submission_reviewed','plot_submission',s.id,{'status':payload.status,'note':payload.note})
     # Keep document-request conversations in sync with the linked review.
     for ticket in db.scalars(select(SupportTicket).where(SupportTicket.plot_id==s.plot_id,SupportTicket.category=='plot_mapping')):

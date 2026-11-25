@@ -43,8 +43,8 @@ class LivePortalTests(unittest.TestCase):
         self.review(submission)
         dashboard=self.alice.get('/api/user/dashboard').json();workflow=dashboard['plot_workflows'][0]
         self.assertTrue(workflow['atlas_visible']);self.assertEqual(workflow['status'],'approved')
-        self.assertEqual([s['state'] for s in workflow['steps']],['done','done','done','pending'])
-        self.assertEqual(workflow['analysis_status'],'not_requested')
+        self.assertEqual([s['state'] for s in workflow['steps']],['done','done','done','current'])
+        self.assertEqual(workflow['analysis_status'],'queued')
         for client in [self.alice,self.bob,self.staff]:
             self.assertEqual(client.get('/api/user/atlas').json()['features'][0]['properties']['plot_id'],submission['plot_id'])
         detail=self.staff.get('/api/staff/portal/tickets/'+ticket['id']).json()

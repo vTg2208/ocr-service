@@ -103,6 +103,7 @@ class Settings(BaseSettings):
 
     # Pinned open-source land-cover baseline; weights are installed explicitly.
     land_cover_weights_path: str = "models/dynamic_world.pt"
+    land_cover_device: Literal["auto", "cpu", "cuda"] = "auto"
     land_cover_max_pixels: int = 1_000_000
     land_cover_max_cloud: float = 10.0
 

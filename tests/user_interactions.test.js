@@ -31,6 +31,16 @@ test('shared logout works without Leaflet or a page-specific map module',async()
 test('every protected workspace includes the independent logout script and button',()=>{
  for(const name of ['user','fra','staff-services','cadastral-evidence']){const html=fs.readFileSync(`app/static/${name}/index.html`,'utf8');assert.match(html,/data-logout/);assert.match(html,/\/static\/shared\/session.js/);}
 });
+
+test('community HTML declares the static element IDs used by both portal modules',()=>{
+ const html=fs.readFileSync('app/static/user/index.html','utf8');
+ const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]));
+ for(const file of ['app.js','portal.js']){
+  const source=fs.readFileSync(`app/static/user/${file}`,'utf8');
+  const lookups=[...source.matchAll(/\$\(['"]([^'"]+)['"]\)/g)].map(match=>match[1]);
+  assert.deepEqual([...new Set(lookups)].filter(id=>!ids.has(id)),[],`${file} references missing markup`);
+ }
+});
 test('staff can draw a document requester boundary and submit the request revision',async()=>{
  const h=harness();h.get('staffMapForm').elements={name:{value:''},village:{value:'Salem'}};
  let mapped=null;h.window.StaffPortal={mapped:async value=>mapped=value};

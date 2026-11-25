@@ -69,7 +69,7 @@ def _village_row(village):
             **{k: v for k, v in village_location(village).items() if k != "state"}, "workspace": "/fra#assets"}
 
 
-def verifier_dashboard(session, *, district=None, block=None, village=None) -> dict:
+def verifier_dashboard(session, *, district=None, block=None, village=None, queue_limit=QUEUE_DISPLAY_LIMIT) -> dict:
     scope = dict(district=district, block=block, village=village)
     claims = _claims(session, scope)
     claim_by_id = {claim.id: claim for claim in claims}
@@ -139,7 +139,7 @@ def verifier_dashboard(session, *, district=None, block=None, village=None) -> d
                   "claims_awaiting_review": "claims_review", "spatial_findings_awaiting_disposition": "spatial_disposition",
                   "unverified_observations": "unverified_observations", "failed_or_overdue_jobs": "processing_failures"}
     return {"totals": {key: len(queues[queue]) for key, queue in total_keys.items()},
-            "queues": {key: rows[:QUEUE_DISPLAY_LIMIT] for key, rows in queues.items()}}
+            "queues": {key: rows[:queue_limit] if queue_limit is not None else rows for key, rows in queues.items()}}
 
 
 def planner_dashboard(session, *, district=None, block=None, village=None) -> dict:

@@ -5,8 +5,10 @@ integration requirements in the supplied project presentation.
 
 ## What runs
 
-An authenticated user or member of staff requests analysis of a mapped FRA
-case or an approved personal-plot snapshot. A durable `land_cover` job:
+Staff approval automatically queues analysis of its immutable personal-plot
+snapshot. Owners/staff can also request a different historical date interval,
+and authorized actors can request analysis of a mapped FRA case. See
+[automatic workflow and remaining model contract](AUTOMATIC_PARCEL_ANALYSIS.md). A durable `land_cover` job:
 
 1. Captures the exact boundary version and requested date range.
 2. Finds a Sentinel-2 L1C acquisition through Earth Search STAC.
@@ -16,7 +18,8 @@ case or an approved personal-plot snapshot. A durable `land_cover` job:
 5. Applies each provider band's radiometric scale/offset, then the published
    log-percentile normalization. It excludes cloud, shadow, defective and
    missing pixel centres from target statistics.
-6. Runs real pretrained Dynamic World inference on CPU in bounded tiles.
+6. Runs real pretrained Dynamic World inference in bounded tiles, selecting CUDA
+   when supported and falling back to CPU.
 7. Privately retains prepared bands, the validity mask, label GeoTIFF and PNG
    preview, with checksums. It stores clipped GeoJSON and per-class summaries.
 8. Presents results, provenance, download links and a printable report to the
@@ -31,7 +34,9 @@ Version-bound FRA observations are excluded from current DSS facts after a
 boundary change. Older or repeated acquisitions cannot replace/duplicate newer
 FRA asset evidence.
 
-The personal plot timeline now reflects queued, running, completed, reviewed,
+Persisted stage/patch progress appears in the owner dashboard and timeline.
+Owner/staff-only class overlays are available directly in the Community Atlas.
+The personal plot timeline reflects queued, running, completed, reviewed,
 failed and insufficient-data states. The shared dialog is available from My
 plots, staff submission review, FRA case details and Asset Intelligence.
 

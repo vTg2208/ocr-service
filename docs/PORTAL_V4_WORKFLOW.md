@@ -7,7 +7,7 @@ docker compose up -d --build api worker
 docker compose exec api python -m scripts.migrate
 ```
 
-The schema head remains `20261112_0016`: this update reuses the existing plot, submission, ticket, message and attachment tables. Hard-refresh the pages with Ctrl+F5.
+The current schema head is `20261114_0019`, including satellite analyses and saved OCR evidence images. Hard-refresh the pages with Ctrl+F5. See [the current manual acceptance and showcase guide](MANUAL_TEST_AND_SHOWCASE.md) for setup and demonstration instructions.
 
 ## Remove the old portal examples
 
@@ -64,7 +64,7 @@ docker compose exec api python -m scripts.set_account_password workflow-reviewer
 
 ## Segmentation boundary
 
-The repository's asset worker currently uses `ManifestAssetDetector`, which replays explicitly synthetic detections. There is no real satellite-image fetch/segmentation runner connected to personal plots in this source tree. This update deliberately does not enqueue fabricated inference results. The final timeline stage remains **Analysis pending**, with that reason visible after approval. Actual **Analysing** / **Complete** states must be driven by the future real worker, not by approval or a staff toggle.
+Approved personal plots and FRA geometries now connect to a real Sentinel-2 / pretrained Dynamic World worker through **Satellite land cover**. Install the pinned weights and run the durable worker before requesting analysis. Actual job and review records drive the timeline; approval alone does not run segmentation. The separate legacy `ManifestAssetDetector` remains explicitly synthetic. See [open-source land cover](OPEN_SOURCE_LAND_COVER.md) for inputs, provenance, downloads and staff review.
 
 ## Files and database mapping
 
@@ -90,8 +90,8 @@ The repository's asset worker currently uses `ManifestAssetDetector`, which repl
 
 New endpoints: `POST /api/user/plot-requests` (multipart subject/message/file) and `POST /api/staff/portal/tickets/{ticket_id}/plot` (name/village/coordinates/expected_revision). The latter revision is the ticket revision, not a plot revision. Existing review and ticket APIs remain compatible. See `COMMUNITY_PORTAL_OPENAPI.json` for the full API contract.
 
-## Validation of this update
+## Historical validation of the portal-only update
 
 Full backend suite: 498 passed, 15 skipped, 130 subtests passed. JavaScript suite: 89 passed. New API tests exercise independent user/reviewer/admin sessions, atomic failed uploads, private document access, ownership, duplicate mapping, approval propagation, feedback, revised boundary visibility, and targeted fixture cleanup. New workflow tests also enable SQLite foreign-key enforcement.
 
-Live Docker/PostGIS/ClamAV execution was not available here. File-scanning tests stub the scanner; production code retains the scanner checks. Chromium could not start because the execution environment disallows its required socket, so visual browser validation remains for your local test.
+Those counts describe the earlier portal-only update. Subsequent native PostGIS, Chromium, OCR and satellite execution checks are recorded in [current project readiness](PROJECT_READINESS.md). Docker and live production-provider validation remain outstanding.

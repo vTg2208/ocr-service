@@ -11,6 +11,14 @@ from app.services.fra_dashboards import planner_dashboard, verifier_dashboard
 router = APIRouter(prefix="/api/fra/dashboard", tags=["FRA operational dashboards"])
 
 
+@router.get('/actions')
+def pending_actions(category: str | None=Query(None,max_length=64), offset: int=Query(0,ge=0), limit: int=Query(25,ge=1,le=100),
+    district: str | None=Query(None,max_length=255),block: str | None=Query(None,max_length=255),village: str | None=Query(None,max_length=255),
+    _user: AuthenticatedUser=Depends(require_reviewer),db: Session=Depends(get_db)):
+    from app.services.staff_actions import action_queue
+    return action_queue(db,category=category,offset=offset,limit=limit,district=district,block=block,village=village)
+
+
 @router.get("/verifier")
 def verifier_summary(
     district: str | None = Query(None, max_length=255), block: str | None = Query(None, max_length=255),

@@ -33,16 +33,16 @@
       </div>
       <p id="oidcSignIn" hidden><a id="oidcSignInLink" href="/api/auth/oidc/login">Sign in with your organisation</a></p>
       <form id="loginForm">
-        <div id="nameGroup" hidden><label for="displayName">Your name</label><input id="displayName" maxlength="120" autocomplete="name"></div>
-        <div id="accountGroup"><label for="username">Username</label><input id="username" minlength="3" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,79}" autocomplete="username" required><small>Letters, numbers, dots, hyphens or underscores.</small>
-        <label for="password">Password</label><input id="password" type="password" maxlength="128" autocomplete="current-password" required></div>
-        <div id="staffGroup" hidden><label for="accessCode">Staff demo access code</label><input id="accessCode" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code"><small>Temporary project staff access.</small></div>
+        <div id="nameGroup" hidden><label for="displayName">Your name</label><input id="displayName" maxlength="120" autocomplete="name" disabled></div>
+        <div id="accountGroup"><label for="username">Username</label><input id="username" minlength="3" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{2,79}" autocomplete="username" aria-describedby="usernameHelp" required><small id="usernameHelp">Use 3–80 letters, numbers, dots, hyphens or underscores; no spaces.</small>
+        <label for="password">Password</label><input id="password" type="password" maxlength="128" autocomplete="current-password" aria-describedby="passwordHelp" required><small id="passwordHelp">Enter your account password.</small></div>
+        <div id="staffGroup" hidden><label for="accessCode">Staff demo access code</label><input id="accessCode" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" disabled><small>Temporary project staff access.</small></div>
         <button id="loginButton" type="submit">Sign in</button>
         <p id="loginStatus" class="login-status" role="status" aria-live="polite"></p>
       </form>
       <footer>New accounts open a personal dashboard. Staff permissions are assigned by an administrator.</footer>
     </section>
   </main>
-  <script src="/static/login/app.js?v=20260826.1"></script>
+  <script src="/static/login/app.js?v=20261116.1"></script>
 </body>
 </html>

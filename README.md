@@ -7,6 +7,10 @@ plots and FRA boundaries, with private results and explicit staff review. The
 current database migration head is `20261114_0019`. See
 [implementation and readiness checks](docs/PROJECT_READINESS.md) for the current
 completion status, production configuration and verification commands.
+For automatic approval-to-analysis behavior and the remaining exact model
+requirement, see [automatic parcel analysis](docs/AUTOMATIC_PARCEL_ANALYSIS.md).
+For setup, manual acceptance checks and a timed presentation walkthrough, see
+[the manual testing and showcase guide](docs/MANUAL_TEST_AND_SHOWCASE.md).
 
 AranyaSetu is an FRA Spatial Intelligence and Decision Support platform for digitizing legacy Forest Rights Act records, managing native FRA cases, spatializing claims and titles, mapping supporting assets, and producing explainable scheme recommendations for authorized staff.
 
@@ -23,7 +27,7 @@ AranyaSetu provides a protected, Tamil Nadu-first FRA workflow from legacy intak
 
 ### Secure staff access
 
-The temporary development sign-in keeps the registry and FRA workspaces behind an authenticated staff session. Production deployments must replace this access-code flow with an approved identity provider.
+Development supports account passwords and an optional staff access code. Production uses the implemented standards-based OIDC flow with operator-assigned application roles; configure an approved identity provider before deployment.
 
 ![AranyaSetu staff sign-in screen](docs/images/aranyasetu-login.png)
 

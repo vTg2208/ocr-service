@@ -30,6 +30,21 @@ def resource_json(r):
     return {'contract_version':CONTRACT, **{k:getattr(r,k) for k in ['name','description','source','verification_state','synthetic']}} | {
         'id':str(r.id),'plot_id':str(r.plot_id),'observed_at':iso(r.observed_at)}
 
+
+def current_resource(db,resource):
+    prefix='Dynamic World / analysis '
+    if not resource.source.startswith(prefix):return True
+    import uuid
+    from app.db.land_cover_models import LandCoverAnalysis
+    from app.services.land_cover import current_target
+    from app.services.land_cover_raster import LandCoverError
+    try:
+        analysis=db.get(LandCoverAnalysis,uuid.UUID(resource.source[len(prefix):]))
+        if not analysis or analysis.review_state!='verified':return False
+        current_target(db,analysis)
+        return True
+    except (ValueError,LandCoverError):return False
+
 def profile_json(db,user):
     p=db.get(CommunityProfile,user.id); identity=db.get(User,user.id)
     fields={k:getattr(p,k) if p else (False if k=='share_label' else '') for k in ['community_name','public_label','village','phone','email','livelihood','share_label']}
@@ -70,11 +85,19 @@ def atlas(db,user):
     for row in rows:
         allowed,label=shared_identity(db,row)
         color='#'+hashlib.sha256(str(row.owner_id).encode()).hexdigest()[:6]
-        features.append({'type':'Feature','id':str(row.id),'geometry':row.geometry,'properties':{
+        properties = {
             'submission_id':str(row.id),'plot_id':str(row.plot_id),'label':label,
             'community_name':row.community_name if allowed else '', 'name':row.name if allowed or row.owner_id==user.id else 'Reviewed plot','village':row.village,
             'color':color,'is_mine':row.owner_id==user.id,'status':'approved','area_sqm':float(row.area_sqm),
-            'boundary_meaning':'Staff-approved mapping, not a legal title'}})
+            'boundary_meaning':'Staff-approved mapping, not a legal title'}
+        # Approved boundaries are shared; satellite evidence remains owner/staff-only.
+        if row.owner_id==user.id or user.role in {'reviewer','admin'}:
+            from app.services.land_cover import latest_for_submission
+            analysis = latest_for_submission(db,row.id)
+            if analysis:
+                properties['analysis'] = {key:analysis[key] for key in
+                    ['id','state','review_state','summary','features','provenance','progress','current_boundary']}
+        features.append({'type':'Feature','id':str(row.id),'geometry':row.geometry,'properties':properties})
     return {'type':'FeatureCollection','features':features,'contract_version':CONTRACT,
             'boundary_meaning':'Staff-approved community mapping; not an official FRA title.'}
 
@@ -121,6 +144,7 @@ def dashboard(db,user):
     submissions=db.scalars(select(PlotSubmission).where(PlotSubmission.owner_id==user.id).order_by(PlotSubmission.created_at.desc())).all()
     tickets=db.scalars(select(SupportTicket).where(SupportTicket.owner_id==user.id).order_by(SupportTicket.updated_at.desc())).all()
     resources=db.scalars(select(UserResource).where(UserResource.owner_id==user.id,UserResource.verification_state=='verified').order_by(UserResource.observed_at.desc())).all()
+    resources=[r for r in resources if current_resource(db,r)]
     plots=db.scalars(select(UserPlot).where(UserPlot.owner_id==user.id).order_by(UserPlot.updated_at.desc())).all()
     by_plot=defaultdict(list)
     for submission in submissions:by_plot[submission.plot_id].append(submission)
@@ -173,6 +197,10 @@ def plot_workflow(plot, submissions, *, db=None):
         'status':status, 'review_note':current.review_note if current else '', 'steps':steps,
         'atlas_visible':approved is not None, 'approved_revision':approved.plot_revision if approved else None,
         'analysis_status':analysis_status, 'analysis_id':analysis['id'] if analysis else None,
+        'analysis_progress':analysis['progress'] if analysis else {'stage':'not_requested','percent':0},
+        'analysis_summary':analysis['summary'] if analysis else {},
+        'analysis_review_state':analysis['review_state'] if analysis else None,
+        'analysis_acquired_at':analysis['provenance'].get('acquired_at') if analysis else None,
         'analysis_note':analysis_note}
 
 

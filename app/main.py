@@ -116,6 +116,14 @@ static_root = Path(__file__).parent / "static"
 app.mount("/static", RevalidatingStaticFiles(directory=static_root), name="static")
 
 
+def workspace_html(name: str) -> FileResponse:
+    # Workspace markup and versioned scripts must move together after updates.
+    # Browsers may revalidate assets, but must not reuse an old authenticated shell.
+    return FileResponse(static_root / name / "index.html", headers={
+        "Cache-Control":"no-store", "Vary":"Cookie, Authorization",
+    })
+
+
 @app.get("/", include_in_schema=False)
 async def root_redirect() -> RedirectResponse:
     return RedirectResponse("/login")
@@ -123,12 +131,12 @@ async def root_redirect() -> RedirectResponse:
 
 @app.get("/login", include_in_schema=False)
 async def login_ui() -> FileResponse:
-    return FileResponse(static_root / "login" / "index.html")
+    return workspace_html("login")
 
 
 @app.get("/cadastral-evidence", include_in_schema=False)
 async def cadastral_evidence_ui() -> FileResponse:
-    return FileResponse(static_root / "cadastral-evidence" / "index.html")
+    return workspace_html("cadastral-evidence")
 
 
 @app.get("/land-mapping", include_in_schema=False)
@@ -149,7 +157,7 @@ async def fra_workspace(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse("/login")
     if signed_in.role == "user":
         return RedirectResponse("/my-plots")
-    return FileResponse(static_root / "fra" / "index.html")
+    return workspace_html("fra")
 
 
 @app.get("/my-plots", include_in_schema=False)
@@ -158,7 +166,7 @@ async def user_workspace(request: Request, db: Session = Depends(get_db)):
         get_current_user(authorization=request.headers.get("Authorization"), session_token=request.cookies.get(SESSION_COOKIE), db=db)
     except HTTPException:
         return RedirectResponse("/login")
-    return FileResponse(static_root / "user" / "index.html")
+    return workspace_html("user")
 
 
 @app.get("/staff-services", include_in_schema=False)
@@ -169,7 +177,7 @@ async def staff_services(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse("/login")
     if user.role not in {"reviewer", "admin"}:
         return RedirectResponse("/my-plots")
-    return FileResponse(static_root / "staff-services" / "index.html")
+    return workspace_html("staff-services")
 
 
 @app.exception_handler(HTTPException)

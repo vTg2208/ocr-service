@@ -10,6 +10,7 @@ import threading
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,18 @@ _llm_service = LLMService()
 _ocr_engine: Optional[PaddleOCREngine] = None
 _pdf_processor: Optional[PDFProcessor] = None
 _engine_lock = threading.RLock()
+_inference_lock = threading.Lock()
+
+
+def _digitize_upload(validated):
+    # Paddle inference is blocking and its cached predictor is shared. Keep both
+    # inference and lock waits off the ASGI event loop so sign-in stays available.
+    with _inference_lock:
+        if validated.is_pdf:
+            return _get_pdf_processor().process(validated.content)
+        image = ImageProcessor.decode(validated.content)
+        prepared = _image_processor.preprocess(image)
+        return _get_or_raise_ocr_engine().extract_text(prepared)
 
 
 def _get_ocr_engine() -> PaddleOCREngine:
@@ -133,12 +146,7 @@ async def ocr_endpoint(file: UploadFile = File(...), prompt: str | None = Form(N
     )
 
     try:
-        if validated.is_pdf:
-            text, confidence = _get_pdf_processor().process(validated.content)
-        else:
-            image = ImageProcessor.decode(validated.content)
-            prepared = _image_processor.preprocess(image)
-            text, confidence = _get_or_raise_ocr_engine().extract_text(prepared)
+        text, confidence = await run_in_threadpool(_digitize_upload, validated)
     except PDFProcessingError as exc:
         logger.warning("PDF processing failed for '%s': %s", validated.safe_filename, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
