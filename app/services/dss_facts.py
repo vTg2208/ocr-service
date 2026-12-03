@@ -9,6 +9,7 @@ from app.db.fra_completion_models import AssetFeature, FRAVillageProfile
 from app.db.fra_models import FRAClaim, FRATitle
 from app.db.fra_operational_models import DSSFactSnapshot, ImageryArtifact, SpatialReferenceFeature
 from app.db.models import User
+from app.services import iot_sensors
 from app.services.audit import record_audit
 from app.services.asset_contracts import (
     asset_matches_boundary,
@@ -325,6 +326,16 @@ def derive_facts(
     facts["groundwater_status"], sources["groundwater_status"] = _reference_status(
         groundwater_reference
     )
+    if facts["groundwater_status"]["value"] == "unknown":
+        # Fallback only: a published groundwater layer always takes precedence.
+        sensed = iot_sensors.groundwater_status_fact(
+            session, claim_id=claim.id, village_id=village.id if village is not None else None,
+            village_synthetic=bool(village is not None and village.synthetic),
+        )
+        if sensed is not None:
+            status, source = sensed
+            facts["groundwater_status"] = {"value": status, **source}
+            sources["groundwater_status"] = source
     water_stress_references = session.scalars(select(SpatialReferenceFeature).where(
         SpatialReferenceFeature.dataset_kind == "water_stress",
         SpatialReferenceFeature.published.is_(True),
@@ -404,8 +415,13 @@ def derive_facts(
 
     unknown_facts = sorted(name for name, item in facts.items() if item.get("value") == "unknown")
     stale_facts = sorted(name for name, item in facts.items() if item.get("reason") == "verified_source_stale")
+    sensor_flags = iot_sensors.water_quality_flags(
+        session, claim_id=claim.id, village_id=village.id if village is not None else None,
+        village_synthetic=bool(village is not None and village.synthetic),
+    )
     facts["source_quality_flags"], sources["source_quality_flags"] = _known(
-        {"unknown_facts": unknown_facts, "stale_facts": stale_facts},
+        {"unknown_facts": unknown_facts, "stale_facts": stale_facts,
+         "sensor_water_quality_flags": sensor_flags},
         entity_type="dss_derivation", entity_id=claim.id, source_version=version,
         observed_at=datetime.now(timezone.utc),
     )

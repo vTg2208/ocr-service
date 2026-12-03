@@ -263,9 +263,21 @@ def progress_json(job, state):
     return result or {"stage":state, "percent":0}
 
 
-def review_analysis(db, analysis, *, actor_id, state, note, expected_revision):
+# Classes a reviewer may explicitly confirm into the FRA asset taxonomy after
+# checking the imagery (for example against field reports or high-resolution
+# imagery). Without that confirmation they stay `other_asset`.
+REVIEWER_CONFIRMABLE_CLASSES = {"trees": "forest_cover", "built_area": "homestead"}
+AUTOMATIC_CLASS_MAPPING = {"water": "water_body", "crops": "agricultural_land"}
+
+
+def review_analysis(db, analysis, *, actor_id, state, note, expected_revision, confirmed_classes=()):
     if analysis.state != "completed" or analysis.review_state != "unverified":
         raise LandCoverError("Only a completed, unreviewed analysis can receive a final review.")
+    confirmed_classes = set(confirmed_classes or ())
+    if confirmed_classes - set(REVIEWER_CONFIRMABLE_CLASSES):
+        raise LandCoverError("Only trees and built_area cover can be confirmed into FRA asset classes.")
+    if confirmed_classes and (state != "verified" or analysis.target_type != "fra_claim"):
+        raise LandCoverError("Class confirmation applies only when verifying an FRA claim analysis.")
     target = current_target(db, analysis, lock=True)
     reserve_revision(db, analysis, expected_revision=expected_revision, state_field="review_state",
         conflict=HTTPException(409, "This analysis changed; reload it before reviewing."))
@@ -300,14 +312,20 @@ def review_analysis(db, analysis, *, actor_id, state, note, expected_revision):
             for asset in previous:
                 asset.verification_state = "superseded"
                 asset.revision += 1
-            # Coarse trees/built cover cannot establish forest status, a homestead, or infrastructure.
-            # Only the unambiguous water/crop classes are projected into the FRA asset taxonomy.
+            # Coarse trees/built cover cannot by themselves establish forest status, a homestead, or
+            # infrastructure. Water/crops map automatically; trees/built map only when the reviewer
+            # explicitly confirms them for this boundary, and that confirmation is recorded.
             for feature in analysis.features_json.get("features", []):
                 row = feature["properties"]
-                canonical = {"water": "water_body", "crops": "agricultural_land"}.get(row["class_name"], "other_asset")
+                mapping_basis = "automatic"
+                canonical = AUTOMATIC_CLASS_MAPPING.get(row["class_name"])
+                if canonical is None and row["class_name"] in confirmed_classes:
+                    canonical, mapping_basis = REVIEWER_CONFIRMABLE_CLASSES[row["class_name"]], "reviewer_confirmed"
+                if canonical is None:
+                    canonical, mapping_basis = "other_asset", "unmapped_class"
                 db.add(AssetFeature(claim_id=target.id, asset_class=canonical,
                     polygon_geometry=feature["geometry"],
-                    observed_value_json={"asset_subtype": row["class_name"],
+                    observed_value_json={"asset_subtype": row["class_name"], "class_mapping_basis": mapping_basis,
                         "cover_fraction": row["pixels"] / analysis.summary_json["target_pixels"],
                         "clear_pixel_fraction": analysis.summary_json["valid_fraction"],
                         "area_sqm": row["estimated_area_sqm"], "present": True},
@@ -318,7 +336,8 @@ def review_analysis(db, analysis, *, actor_id, state, note, expected_revision):
                     verification_state="verified", verification_reasons_json=[note], verified_by=actor_id,
                     verified_at=utcnow(), synthetic=False))
     record_audit(db, actor_id=actor_id, action="land_cover_reviewed", entity_type="land_cover_analysis",
-        entity_id=analysis.id, after={"review_state": state, "boundary_version": analysis.boundary_version})
+        entity_id=analysis.id, after={"review_state": state, "boundary_version": analysis.boundary_version,
+                                      "confirmed_classes": sorted(confirmed_classes)})
     db.flush()
 
 

@@ -66,4 +66,4 @@ def action_queue(db, *, category=None, offset=0, limit=25, district=None, block=
     counts=dict(Counter(row['category'] for row in rows))
     if category:rows=[row for row in rows if row['category']==category]
     return {'items':rows[offset:offset+limit],'total':len(rows),'counts':counts,'offset':offset,'limit':limit,
-        'scope_note':'FRA tasks follow the selected location filters. Community tasks are registry-wide: this application has no per-officer geographic assignment model.'}
+        'scope_note':'FRA tasks follow the selected location filters and, for district-scoped reviewers, their assigned jurisdiction. Community portal tasks (plot submissions, tickets) are registry-wide.'}

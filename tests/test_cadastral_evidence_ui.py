@@ -38,9 +38,9 @@ class LandMappingUITests(unittest.TestCase):
         claimed_js = (UI_ROOT / "claimed-land.js").read_text(encoding="utf-8")
 
         self.assertIn("Cadastral Evidence", html)
-        self.assertIn("Supporting FRA spatialization", html)
+        self.assertIn("link the reviewed evidence to parcels", html)
         self.assertIn("Revenue / Patta document", html)
-        self.assertIn("Return to FRA Platform", html)
+        self.assertIn("FRA overview", html)
         for primary_copy in (
             "Patta Mapping", "Upload your patta", "Process another patta",
             "Patta file", "View original patta", "Choose a patta file first",
@@ -48,14 +48,11 @@ class LandMappingUITests(unittest.TestCase):
             with self.subTest(copy=primary_copy):
                 self.assertNotIn(primary_copy, f"{html}\n{app_js}\n{claimed_js}")
 
-    def test_fra_platform_is_a_prominent_icon_link_outside_the_tablist(self):
+    def test_fra_overview_link_sits_in_the_top_bar_outside_the_registry_tabs(self):
         html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
 
-        self.assertIn('class="fra-platform-link" href="/fra"', html)
-        self.assertIn('src="/static/fra/icons/atlas.png"', html)
-        self.assertIn("Return to FRA Platform", html)
-        self.assertNotIn(">Tamil Nadu FRA platform</a>", html)
-        tablist = re.search(r'<nav class="app-tabs".*?>(?P<body>.*?)</nav>', html, re.DOTALL)
+        self.assertIn('class="workspace-link workspace-return" href="/fra">FRA overview</a>', html)
+        tablist = re.search(r'<nav class="workspace-nav".*?>(?P<body>.*?)</nav>', html, re.DOTALL)
         self.assertIsNotNone(tablist)
         self.assertNotIn('href="/fra"', tablist.group("body"))
 
@@ -140,30 +137,29 @@ class LandMappingUITests(unittest.TestCase):
                 self.assertNotIn("Parcel Ledger", html)
         self.assertTrue((BRAND_ROOT / "aranyasetu-mark.webp").is_file())
 
-    def test_brand_name_precedes_the_fra_platform_subtitle(self):
-        for page, html_path in (
-            ("mapping", UI_ROOT / "index.html"),
-            ("login", LOGIN_ROOT / "index.html"),
+    def test_brand_name_precedes_each_page_subtitle(self):
+        for page, html_path, subtitle in (
+            ("mapping", UI_ROOT / "index.html", "Cadastral evidence"),
+            ("login", LOGIN_ROOT / "index.html", "Tamil Nadu Forest Rights"),
         ):
             html = html_path.read_text(encoding="utf-8")
             brand = re.search(r'<span class="brand-copy">(?P<body>.*?)</span>', html, re.DOTALL)
             self.assertIsNotNone(brand)
             with self.subTest(page=page):
                 body = brand.group("body")
-                self.assertIn("FRA Spatial Intelligence + DSS", body)
-                self.assertLess(body.index("AranyaSetu"), body.index("FRA Spatial Intelligence + DSS"))
+                self.assertIn(subtitle, body)
+                self.assertLess(body.index("AranyaSetu"), body.index(subtitle))
 
-    def test_aranyasetu_pages_use_the_emblem_led_green_palette(self):
-        for page, css_path in (
-            ("mapping", UI_ROOT / "styles.css"),
-            ("login", LOGIN_ROOT / "styles.css"),
-        ):
-            css = css_path.read_text(encoding="utf-8")
-            with self.subTest(page=page):
-                self.assertIn("--paper-100: oklch(96.5% .012 155);", css)
-                self.assertIn("--green-800: oklch(35% .09 155);", css)
-                self.assertIn("--focus-600: oklch(52% .11 172);", css)
-                self.assertNotIn("--rust-", css)
+    def test_aranyasetu_pages_load_the_shared_neutral_palette_with_blue_actions(self):
+        shared_css = (UI_ROOT.parent / "shared" / "theme.css").read_text(encoding="utf-8")
+        self.assertIn("--paper-50: #ffffff;", shared_css)
+        self.assertIn("--ink-900: #20242b;", shared_css)
+        self.assertIn("--accent-700: #3058b8;", shared_css)
+        for page in (UI_ROOT, LOGIN_ROOT):
+            with self.subTest(page=page.name):
+                html = (page / "index.html").read_text(encoding="utf-8")
+                self.assertIn('/static/shared/theme.css', html)
+                self.assertIn('name="theme-color" content="#ffffff"', html)
 
     def test_low_confidence_fields_use_warning_colours_not_a_decorative_accent(self):
         css = (UI_ROOT / "styles.css").read_text(encoding="utf-8")

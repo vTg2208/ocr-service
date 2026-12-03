@@ -1,0 +1,51 @@
+# Keep the build context small and free of secrets or personal data.
+# The image only copies app/, migrations/, alembic.ini, data/, scripts/ and the
+# requirements files; everything else is excluded here.
+
+# Version control and editor state
+.git
+.gitignore
+.gitattributes
+.vscode
+.idea
+.worktrees
+.superpowers
+
+# Secrets and local configuration (supply them at runtime through env files)
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Python environments and caches
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+
+# Local tools, scratch output and runtime data
+.local-tools
+tmp
+private_uploads
+uploads
+backups
+models
+*.db
+*.log
+.paddleocr
+
+# Not needed at runtime (tests are bind-mounted by the dev overlay)
+tests
+docs
+docs.zip
+report
+work.md
+README.md
+.impeccable.md
+docker-compose*.yml
+Dockerfile

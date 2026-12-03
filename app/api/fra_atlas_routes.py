@@ -1,7 +1,7 @@
 """Protected Tamil Nadu FRA Atlas and village reference endpoints."""
 
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from app.services.fra_atlas import (
     village_detail,
 )
 from app.services.state_profiles import UnsupportedStateError
+from app.services.jurisdiction import JurisdictionError, resolve_location
 
 
 router = APIRouter(prefix="/api/fra", tags=["FRA Atlas"])
@@ -63,7 +64,7 @@ def _filters(
 
 
 def _query_filters(
-    state: str = "TN",
+    state: str = "IN",
     district: str | None = None,
     block: str | None = None,
     village: str | None = None,
@@ -74,7 +75,7 @@ def _query_filters(
     year: int | None = None,
     min_area_sqm: float | None = None,
     max_area_sqm: float | None = None,
-    layers: str = "country,state,district,block,village,claim,title,asset,satellite_imagery,historical_imagery,forest_area,protected_area,cadastral_parcel,water_body,infrastructure,forest_compartment,groundwater,groundwater_stress,water_stress",
+    layers: str = "country,state,district,block,village,claim,title,asset,potential_fra_area,satellite_imagery,historical_imagery,forest_area,protected_area,cadastral_parcel,water_body,infrastructure,forest_compartment,groundwater,groundwater_stress,water_stress",
 ) -> AtlasFilters:
     return _filters(
         state=state,
@@ -98,9 +99,8 @@ def get_atlas_features(
     user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return atlas_features(
-        db, filters, privileged=user.role in {"reviewer", "admin"}, actor_id=user.id
-    )
+    filters, privileged = _atlas_scope(user, filters)
+    return atlas_features(db, filters, privileged=privileged, actor_id=user.id)
 
 
 @router.get("/atlas/summary")
@@ -109,7 +109,19 @@ def get_atlas_summary(
     _user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    filters, _ = _atlas_scope(_user, filters)
     return asdict(atlas_summary(db, filters))
+
+
+def _atlas_scope(user: AuthenticatedUser, filters: AtlasFilters):
+    """Pin restricted reviewers to their area; outside it they get the public (non-privileged) view."""
+    if not user.restricted:
+        return filters, user.role in {"reviewer", "admin"}
+    try:
+        district, block, village = resolve_location(user, filters.district, filters.block, filters.village)
+    except JurisdictionError:
+        return filters, False
+    return replace(filters, district=district, block=block, village=village), True
 
 
 def _village_dict(village, *, detailed: bool = False) -> dict:
@@ -145,7 +157,7 @@ def _village_dict(village, *, detailed: bool = False) -> dict:
 
 @router.get("/villages")
 def get_villages(
-    state: str = "TN",
+    state: str = "IN",
     district: str | None = None,
     block: str | None = None,
     village: str | None = None,

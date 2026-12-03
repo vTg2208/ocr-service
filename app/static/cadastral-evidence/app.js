@@ -115,6 +115,7 @@ if (typeof document !== 'undefined') (() => {
     registeredClaimId: null,
   };
   const $ = (selector) => document.querySelector(selector);
+  const scrollBehavior = () => window.matchMedia?.('(prefers-reduced-motion: no-preference)')?.matches ? 'smooth' : 'auto';
   const fileInput = $('#pattaFile');
   const processButton = $('#processButton');
   const matchButton = $('#matchButton');
@@ -306,7 +307,7 @@ if (typeof document !== 'undefined') (() => {
     $('#documentStatus').textContent = 'Ready to review';
     $('#documentStatus').setAttribute('aria-label', 'Document status: Ready to review');
     setStage('review');
-    $('#documentBar').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#documentBar').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   }
 
   async function processFile() {
@@ -377,7 +378,7 @@ if (typeof document !== 'undefined') (() => {
     $('#uploadSection').hidden = false;
     setStage('upload');
     if (state.map) state.map.setView([10.96, 79.38], 13);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 
   fileInput.addEventListener('change', () => {

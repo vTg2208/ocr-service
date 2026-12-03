@@ -98,7 +98,7 @@ if (typeof document !== 'undefined') (() => {
     try {const user=await FRAApi.request('/api/auth/session');$('userName').textContent=user.display_name || user.external_id;}
     catch(error) {if(error.status===401)location.assign('/login');else say(error.message,true);return;}
     if(typeof L==='undefined') {say('The map library could not load. Check your internet connection and reload the page.',true);return;}
-    map=L.map('plotMap',{doubleClickZoom:false}).setView([11.6643,78.1460],10);
+    map=L.map('plotMap',{doubleClickZoom:false}).setView([22.5,80],5);
     const streets=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
     const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics and the GIS User Community'});
     L.control.layers({'Street map':streets,'Satellite basemap':satellite}).addTo(map);

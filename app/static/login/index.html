@@ -3,46 +3,141 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#123c2d">
-  <title>Sign in — AranyaSetu</title>
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="AranyaSetu connects forest rights records, mapped boundaries, and community services across India.">
+  <title>AranyaSetu — Forest Rights Portal</title>
   <link rel="icon" href="/static/brand/aranyasetu-mark.webp" type="image/webp">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600;7..72,700&amp;family=Noto+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/login/styles.css?v=20260907.1">
-<link rel="stylesheet" href="/static/shared/polish.css?v=1"></head>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Public+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/shared/theme.css?v=4">
+  <link rel="stylesheet" href="/static/login/styles.css?v=20261203.6">
+  <script src="/static/login/app.js?v=20261203.5" defer></script>
+  <script src="/static/login/landing.js?v=1" defer></script>
+</head>
 <body>
-  <main class="login-shell">
-    <aside class="login-hero"><div><h2>Forest rights, mapped and verified.</h2><p>One workspace for digitising claims, reviewing boundaries and planning support for forest-dwelling communities.</p><ul><li>Documents read and checked by a reviewer</li><li>Boundaries linked to real satellite evidence</li><li>Advisory planning, always human-reviewed</li></ul></div><small>AranyaSetu · Tamil Nadu pilot</small></aside>
-    <section class="login-card" aria-labelledby="loginTitle">
-      <header class="login-brand">
-        <span class="brand-emblem" aria-hidden="true">
-          <img src="/static/brand/aranyasetu-mark.webp" alt="" width="192" height="192">
-        </span>
-        <span class="brand-copy"><strong>AranyaSetu</strong><span class="brand-subtitle">FRA Spatial Intelligence + DSS</span></span>
-      </header>
-      <div class="login-copy">
-        <p>Your AranyaSetu workspace</p>
-        <h1 id="loginTitle">Sign in</h1>
-        <span>Sign in for community updates, your land records and support.</span>
+  <a class="landing-skip" href="#platform">Skip to content</a>
+  <header class="landing-header">
+    <div class="landing-width landing-nav">
+      <a class="login-brand" href="#platform">
+        <span class="brand-emblem" aria-hidden="true"><img src="/static/brand/aranyasetu-mark.webp" alt="" width="192" height="192"></span>
+        <span class="brand-copy"><strong>AranyaSetu</strong><small>Forest Rights Portal</small></span>
+      </a>
+      <nav aria-label="About AranyaSetu">
+        <a href="#services">Services</a>
+        <a href="#workflow">How it works</a>
+        <a class="landing-button landing-button--outline" href="#sign-in">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section id="platform" class="landing-width landing-hero" aria-labelledby="heroTitle" tabindex="-1">
+      <div class="hero-copy">
+        <p class="landing-label">Forest Rights Act · India</p>
+        <h1 id="heroTitle">Forest rights,<br><em>connected across India.</em></h1>
+        <p class="hero-description">Manage your plots and follow claim reviews. Explore the records and mapped evidence behind each boundary.</p>
+        <div class="hero-actions">
+          <a class="landing-button landing-button--primary" href="#services">Browse services</a>
+          <a class="landing-text-link" href="#workflow">Explore the evidence</a>
+        </div>
       </div>
-      <div class="login-modes" role="group" aria-label="Choose access type">
-        <button type="button" data-mode="login" aria-pressed="true">Sign in</button>
-        <button type="button" data-mode="register" aria-pressed="false">Create account</button>
-        <button type="button" data-mode="staff" aria-pressed="false">Staff demo</button>
-      </div>
-      <p id="oidcSignIn" hidden><a id="oidcSignInLink" href="/api/auth/oidc/login">Sign in with your organisation</a></p>
-      <form id="loginForm">
-        <div id="nameGroup" hidden><label for="displayName">Your name</label><input id="displayName" maxlength="120" autocomplete="name" disabled></div>
-        <div id="accountGroup"><label for="username">Username</label><input id="username" minlength="3" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{2,79}" autocomplete="username" aria-describedby="usernameHelp" required><small id="usernameHelp">Use 3–80 letters, numbers, dots, hyphens or underscores; no spaces.</small>
-        <label for="password">Password</label><input id="password" type="password" maxlength="128" autocomplete="current-password" aria-describedby="passwordHelp" required><small id="passwordHelp">Enter your account password.</small></div>
-        <div id="staffGroup" hidden><label for="accessCode">Staff demo access code</label><input id="accessCode" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" disabled><small>Temporary project staff access.</small></div>
-        <button id="loginButton" type="submit">Sign in</button>
-        <p id="loginStatus" class="login-status" role="status" aria-live="polite"></p>
-      </form>
-      <footer>New accounts open a personal dashboard. Staff permissions are assigned by an administrator.</footer>
+
     </section>
+    <section id="services" class="landing-width service-area" aria-labelledby="servicesTitle">
+      <div class="service-directory">
+        <h2 id="servicesTitle">Workspace services</h2>
+        <p>One sign-in connects you to the services available for your account.</p>
+        <div class="objective-cards">
+          <article><span class="objective-symbol" aria-hidden="true">&#8982;</span><h3>Map your land</h3><p>Draw plot boundaries, keep your records together and track submissions in your community workspace.</p></article>
+          <article><span class="objective-symbol" aria-hidden="true">&#9636;</span><h3>Connect the evidence</h3><p>Registry teams compare source documents, survey details and mapped boundaries during review.</p></article>
+          <article><span class="objective-symbol" aria-hidden="true">&#8599;</span><h3>Follow every update</h3><p>Read review feedback, discover published community updates and send support requests.</p></article>
+        </div>
+      </div>
+      <section id="sign-in" class="login-card" aria-labelledby="loginTitle" tabindex="-1">
+        <div class="login-copy">
+          <h2 id="loginTitle">Sign in</h2>
+          <p id="loginDescription">Community members and registry staff use the same sign-in. Your account opens your assigned workspace.</p>
+        </div>
+
+        <div id="loginModes" class="login-modes" role="group" aria-label="Account access">
+          <button type="button" data-mode="login" aria-pressed="true">Sign in</button>
+          <button type="button" data-mode="register" aria-pressed="false">Create account</button>
+
+        </div>
+
+        <form id="loginForm" method="post" aria-labelledby="loginTitle">
+          <div id="nameGroup" class="login-field" hidden>
+            <label for="displayName">Your name</label>
+            <input id="displayName" name="display_name" maxlength="120" autocomplete="name" placeholder="Enter your full name" disabled>
+            <label for="phone">Phone number</label>
+            <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="+91 98765 43210" disabled>
+          </div>
+          <div id="accountGroup" class="login-fields">
+            <div class="login-field">
+              <label for="username">Email address</label>
+              <input id="username" name="email" type="email" maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="you@example.com" required>
+              <small id="usernameHelp" hidden>Use the email address you want to sign in with.</small>
+            </div>
+            <div class="login-field">
+              <label for="password">Password</label>
+              <div class="password-field">
+                <input id="password" name="password" type="password" maxlength="128" autocomplete="current-password" placeholder="Enter your password" required>
+                <button id="passwordToggle" class="password-toggle" type="button" aria-controls="password" hidden>Show password</button>
+              </div>
+              <small id="passwordHelp" hidden>Use at least 10 characters.</small>
+            </div>
+          </div>
+          <div id="staffGroup" class="login-field" hidden>
+            <label for="accessCode">Staff demo access code</label>
+            <input id="accessCode" name="access_code" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" aria-describedby="accessCodeHelp" disabled>
+            <small id="accessCodeHelp">Enter the four-digit code provided by your project team.</small>
+          </div>
+          <button id="loginButton" class="login-submit" type="submit">Sign in</button>
+        </form>
+        <p class="account-note">New accounts receive community access. Registry access is assigned by an administrator.</p>
+
+        <div id="oidcSignIn" class="login-provider" hidden>
+          <a id="oidcSignInLink" href="/api/auth/oidc/login">Sign in with your organisation</a>
+        </div>
+        <p id="loginStatus" class="login-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      </section>
+    </section>
+
+    <section id="workflow" class="workflow-band" aria-labelledby="workflowTitle">
+      <div class="landing-width workflow-content">
+        <h2 id="workflowTitle">From claim to follow-up</h2>
+        <div class="workflow-layout">
+      <figure class="evidence-preview" aria-labelledby="previewTitle">
+        <div class="preview-header">
+          <strong id="previewTitle">Evidence explorer</strong>
+          <span>Illustrative preview</span>
+        </div>
+        <div class="preview-scene" id="previewScene" data-view="boundary">
+          <div class="preview-map" aria-hidden="true"></div>
+          <div class="preview-document" aria-hidden="true"><span>Source register</span><i></i><i></i><i></i><i></i><b>Survey and subdivision</b></div>
+          <div class="preview-plan" aria-hidden="true"><span>Review evidence</span><i>Claim details</i><i>Boundary record</i><i>Scheme criteria</i></div>
+        </div>
+        <figcaption class="preview-caption">
+          <div class="preview-controls" role="group" aria-label="Preview an evidence stage">
+            <button type="button" data-preview="document" aria-pressed="false">Record</button>
+            <button type="button" data-preview="boundary" aria-pressed="true">Boundary</button>
+            <button type="button" data-preview="planning" aria-pressed="false">Planning</button>
+          </div>
+          <p id="previewDescription" aria-live="polite">Compare a mapped claim boundary with nearby parcels and satellite evidence.</p>
+        </figcaption>
+      </figure>
+        <ol class="landing-workflow">
+          <li><h3>Digitise the record</h3><p>Staff upload scanned claims and legacy registers, then check extracted values against the source.</p></li>
+          <li><h3>Review the boundary</h3><p>Residents can draw a plot or submit documents. Staff check boundaries and supporting evidence in the FRA Atlas.</p></li>
+          <li><h3>Plan follow-up</h3><p>Staff use verified facts to review potential scheme referrals. Residents can track submissions and ask for help.</p></li>
+        </ol>
+        </div>
+        <p class="workflow-note">Official rights and scheme benefits are decided by the responsible authorities.</p>
+      </div>
+    </section>
+
   </main>
-  <script src="/static/login/app.js?v=20261116.1"></script>
+  <footer class="landing-footer"><div class="landing-width"><a href="#platform">AranyaSetu</a><span>Forest Rights Portal</span></div></footer>
 </body>
 </html>

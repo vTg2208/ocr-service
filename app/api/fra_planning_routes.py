@@ -16,6 +16,7 @@ from app.db.session import get_db
 from app.models.fra_completion_schemas import DSSReferralCreate, DSSReferralUpdate
 from app.models.fra_dss_schemas import DerivedDSSEvaluationCreate, SchemeCatalogCreate
 from app.services.dss_engine import InvalidRuleError, evaluate_rules
+from app.services.dss_insights import dss_insights
 from app.services.dss_facts import (
     CURRENT_FACT_VERSION,
     DSS_FACT_CONTRACT,
@@ -212,7 +213,7 @@ def get_recommendations(
     items = list_recommendations(
         db, claim_id=claim_id, outcome=outcome, scheme_code=scheme_code,
         district=district, block=block, village=village, include_history=include_history,
-        visible_claim_ids=visible_claim_ids(user),
+        visible_claim_ids=visible_claim_ids(user, db),
     )
     return {"items": [_recommendation_dict(item) for item in items], "warning": ADVISORY_WARNING}
 
@@ -242,7 +243,27 @@ def get_scheme_convergence(
         village=village,
         right_type=right_type,
         intervention_type=intervention_type,
-        visible_claim_ids=visible_claim_ids(user),
+        visible_claim_ids=visible_claim_ids(user, db),
+    )
+
+
+@router.get("/dss/insights")
+def get_dss_insights(
+    claim_id: uuid.UUID | None = None,
+    district: str | None = None,
+    block: str | None = None,
+    village: str | None = None,
+    right_type: str | None = None,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """AI-assisted need ranking and similar-case scheme suggestions (advisory)."""
+    if claim_id:
+        claim_for_user(db, claim_id, user)
+    return dss_insights(
+        db, claim_id=claim_id, district=district, block=block, village=village,
+        right_type=right_type, visible_claim_ids=visible_claim_ids(user, db),
+        privileged=user.role in {"reviewer", "admin"} and not user.restricted,
     )
 
 

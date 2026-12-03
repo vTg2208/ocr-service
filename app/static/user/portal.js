@@ -2,7 +2,16 @@
 (() => {
   const $=(id)=>document.getElementById(id);
   const panels={dashboard:'dashboardSection',profile:'profileSection',atlas:'atlasSection',schemes:'schemesSection',tickets:'ticketsSection',saved:'savedSection',map:'mapSection',documents:'documentsSection'};
-  const headings={documents:['Submit your land document.','Staff can map the boundary for you and keep you updated here.'],dashboard:['Welcome to your workspace.','Community updates, your records and support in one place.'],profile:['Your profile, your pace.','Complete your details and map a plot or upload a land document when you’re ready.'],atlas:['Your community, on the map.','Explore approved boundaries before mapping your own.'],schemes:['Resources & opportunities.','Published information and verified observations, with their sources.'],tickets:['A place to ask for help.','Raise a concern, attach evidence and follow replies from staff.'],saved:['Your plots & submissions.','Private drafts, review progress and feedback from staff.'],map:['Map your plot.','Click the corners, check overlaps, then submit your saved boundary for review.']};
+  const headings = {
+    dashboard: ['Your dashboard', 'Find community updates, check your plot reviews, and ask for help.'],
+    profile: ['Your profile', 'Add your details so staff can contact you about your plot.'],
+    atlas: ['Community Atlas', 'Explore plot boundaries shared by community members and approved by staff.'],
+    schemes: ['Schemes and resources', 'Browse published schemes and staff-verified observations.'],
+    tickets: ['Help requests', 'Ask for help, attach documents, and follow staff replies.'],
+    saved: ['Your plots and submissions', 'Open saved drafts, check review progress, and read feedback.'],
+    map: ['Map your plot', 'Mark the corners, check for overlaps, and submit your boundary for review.'],
+    documents: ['Submit a land document', 'Staff can map your boundary and post updates here.'],
+  };
   let otpChallenge=null;let section='dashboard',profile=null,selectedTicket=null,atlasMap=null,atlasLayer=null,atlasCoverLayers=[],submissions=[],profileBusy=false;
   const gates={};const gate=(key)=>{gates[key]=(gates[key]||0)+1;const id=gates[key];return()=>gates[key]===id;};
   const say=(text,error=false)=>{$('status').textContent=text;$('status').dataset.error=String(error);};

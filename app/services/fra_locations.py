@@ -7,7 +7,11 @@ def normalized(value):
 
 def state_code(value):
     name = normalized(value)
-    return "TN" if name in {"tn", "tamil nadu"} else name.upper()
+    from app.services.state_profiles import get_state_profile, UnsupportedStateError
+    try:
+        return get_state_profile(name).code
+    except UnsupportedStateError:
+        return name.upper()
 
 
 def matches(value, expected):
@@ -15,7 +19,7 @@ def matches(value, expected):
 
 
 def location_matches(location, *, district=None, block=None, village=None, state=None):
-    return (not state or state_code(location.get("state")) == state_code(state)) and all(
+    return (not state or state_code(state) == "IN" or state_code(location.get("state")) == state_code(state)) and all(
         matches(location.get(key), value)
         for key, value in (("district", district), ("block", block), ("village", village)))
 

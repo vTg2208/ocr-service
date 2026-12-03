@@ -148,8 +148,11 @@ integration guide and retains no claim of local ground-truth accuracy.
 - **Research submission:** the final thesis, camera-ready paper and empirical
   conclusions require the actual research artifacts and academic review. They
   have not been fabricated from demonstration fixtures.
-- **Docker release:** this machine has no Docker engine. Compose is prepared;
-  the image build and full Compose stack must still be exercised on a Docker host.
+- **Docker release:** this machine has no Docker engine. Compose, the dev and
+  prod overlays and `scripts/docker_smoke_test.py` are prepared. The smoke test and
+  backup/restore were verified against native PostgreSQL/PostGIS. The image
+  build and the full Compose stack must still be exercised on a Docker host using
+  the acceptance checklist in [IMPLEMENTATION_MATRIX.md](IMPLEMENTATION_MATRIX.md#4-docker-acceptance-checklist).
 
 The application is a testable project prototype. Passing implementation checks
 does not by itself certify production operation or complete missing research.

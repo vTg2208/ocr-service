@@ -22,6 +22,13 @@ class AuthenticatedUser:
     external_id: str
     role: str
     display_name: str | None
+    # ((district, block | None), ...); empty means state-wide. Only reviewers are restricted.
+    jurisdictions: tuple = ()
+    department: str | None = None
+
+    @property
+    def restricted(self) -> bool:
+        return self.role == "reviewer" and bool(self.jurisdictions)
 
 
 def create_access_token(external_id: str, *, minutes: int, authentication_method: str = "local") -> str:
@@ -67,7 +74,14 @@ def get_current_user(
     user = db.scalar(select(User).where(User.external_id == external_id))
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid authentication token.")
-    return AuthenticatedUser(user.id, user.external_id, user.role, user.display_name)
+    from app.db.jurisdiction_models import UserJurisdiction
+    rows = db.scalars(select(UserJurisdiction).where(UserJurisdiction.user_id == user.id)
+                      .order_by(UserJurisdiction.district, UserJurisdiction.block)).all()
+    return AuthenticatedUser(
+        user.id, user.external_id, user.role, user.display_name,
+        tuple((row.district, row.block) for row in rows),
+        next((row.department for row in rows if row.department), None),
+    )
 
 
 def require_admin(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:

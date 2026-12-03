@@ -1,10 +1,10 @@
 const FRAWorkspace = (() => {
   const SECTIONS = ['dashboard', 'atlas', 'cases', 'assets', 'planner', 'reports'];
   const VIEWS = [...SECTIONS, 'archive'];
-  function initialState() { return { section: 'dashboard', context: { state: 'TN', district: '', block: '', village: '' }, archive: { records: [], selected: null, search: '', loading: false } }; }
+  function initialState() { return { section: 'dashboard', context: { state: 'IN', district: '', block: '', village: '' }, archive: { records: [], selected: null, search: '', loading: false } }; }
   function reduce(state, action) {
     if (action?.type === 'section' && VIEWS.includes(action.value)) return { ...state, section: action.value };
-    if (action?.type === 'context') return { ...state, context: { ...state.context, ...(action.value || {}), state: 'TN' } };
+    if (action?.type === 'context') return { ...state, context: { ...state.context, ...(action.value || {}), state: 'IN' } };
     if (action?.type === 'archive') return { ...state, archive: { ...state.archive, ...(action.value || {}) } };
     return state;
   }
@@ -13,7 +13,9 @@ const FRAWorkspace = (() => {
     return records.find((record) => record.id === selectedId) || records[0];
   }
   async function ensureBrowserSession(fetchImpl, redirect) { try { return await FRAApi.request('/api/auth/session', {}, fetchImpl); } catch (error) { if (error.status === 401) redirect('/login'); return null; } }
-  return { SECTIONS, VIEWS, ensureBrowserSession, initialState, preferredRecord, reduce };
+  function scopedDistricts(user, districts) { if (!user?.restricted) return districts; const allowed = new Set((user.jurisdictions || []).map((area) => String(area.district).trim().toLowerCase())); return districts.filter((name) => allowed.has(String(name).trim().toLowerCase())); }
+  function defaultScope(user) { const first = user?.restricted ? (user.jurisdictions || [])[0] : null; return first ? { district: first.district, block: first.block || '' } : null; }
+  return { SECTIONS, VIEWS, defaultScope, ensureBrowserSession, initialState, preferredRecord, reduce, scopedDistricts };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = FRAWorkspace;
 
@@ -26,7 +28,7 @@ if (typeof document !== 'undefined') (() => {
     const selected = [state.context.district, state.context.block, state.context.village].filter(Boolean);
     $('#contextFilterCount').textContent = String(selected.length);
     $('#contextFilterCount').hidden = selected.length === 0;
-    $('#contextFilterSummary').textContent = selected.length ? `Showing ${selected.join(' · ')}.` : 'Showing all available Tamil Nadu records.';
+    $('#contextFilterSummary').textContent = selected.length ? `Showing ${selected.join(' · ')}.` : 'Showing all available records.';
   }
   function routeForSection(section, archiveView = 'legacy') { return section === 'archive' ? `#cases/${archiveView}` : `#${section}`; }
   function sectionFromLocation() { const requested = location.hash.slice(1); return ['cases/legacy', 'cases/upload', 'archive'].includes(requested) ? 'archive' : FRAWorkspace.SECTIONS.includes(requested) ? requested : 'dashboard'; }
@@ -55,7 +57,7 @@ if (typeof document !== 'undefined') (() => {
   function archiveFilters() { return { district: state.context.district, block: state.context.block, village: state.context.village, right_type: $('#archiveRightType').value, review_state: $('#archiveReviewState').value, query: $('#archiveSearch').value }; }
   function renderArchiveEmpty(records) {
     const message = FRAArchiveUI.emptyState(records, $('#archiveSearch').value.trim()); $('#archiveEmpty').hidden = !message;
-    if (message) { $('#archiveEmpty').querySelector('strong').textContent = message; $('#archiveEmpty').querySelector('span').textContent = message === 'No matching records' ? 'Clear or change filters to see other Tamil Nadu records.' : 'Use + New FRA Record in All Cases to upload source records for review.'; }
+    if (message) { $('#archiveEmpty').querySelector('strong').textContent = message; $('#archiveEmpty').querySelector('span').textContent = message === 'No matching records' ? 'Clear or change filters to see other records.' : 'Use + New FRA Record in All Cases to upload source records for review.'; }
   }
   async function loadRecord(record) {
     const current = recordRequests.begin(); mutations.invalidate(); state = FRAWorkspace.reduce(state, { type: 'archive', value: { selected: null } }); $('#saveReviewButton').disabled = true; $('#rejectExtractionButton').disabled = true; $('#promoteButton').disabled = true;
@@ -135,7 +137,7 @@ if (typeof document !== 'undefined') (() => {
     } catch (error) { $('#archiveTabularSummary').textContent = error.message; }
     finally { button.disabled = false; button.textContent = 'Validate and import register'; }
   }
-  async function loadVillageOptions() { try { const result = await FRAApi.request('/api/fra/villages'); const districts = [...new Set(result.items.map((item) => item.district_name))].sort(); districts.forEach((name) => $('#contextDistrict').add(new Option(name, name))); state.villages = result.items; } catch (error) { setStatus(error.message, 'error'); } }
+  async function loadVillageOptions() { try { const result = await FRAApi.request('/api/fra/villages'); const districts = FRAWorkspace.scopedDistricts(state.user, [...new Set(result.items.map((item) => item.district_name))].sort()); if (state.user?.restricted) $('#contextDistrict').replaceChildren(); districts.forEach((name) => $('#contextDistrict').add(new Option(name, name))); state.villages = result.items; } catch (error) { setStatus(error.message, 'error'); } }
   function publishContext() { updateContextFilterPresentation(); document.dispatchEvent(new CustomEvent('fra:context', { detail: { ...state.context } })); }
   function updateDependentContext() { const district = $('#contextDistrict').value; const blocks = [...new Set((state.villages || []).filter((item) => !district || item.district_name === district).map((item) => item.block_name))].sort(); $('#contextBlock').replaceChildren(new Option('All blocks/taluks', '')); blocks.forEach((name) => $('#contextBlock').add(new Option(name, name))); $('#contextVillage').replaceChildren(new Option('All villages', '')); (state.villages || []).filter((item) => !district || item.district_name === district).forEach((item) => $('#contextVillage').add(new Option(item.village_name, item.village_name))); state = FRAWorkspace.reduce(state, { type: 'context', value: { district, block: '', village: '' } }); publishContext(); loadArchive(); }
   function updateBlockContext() {
@@ -159,6 +161,11 @@ if (typeof document !== 'undefined') (() => {
   document.addEventListener('fra:atlas-drill', (event) => applyAtlasDrill(event.detail));
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   document.querySelectorAll('[data-section]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); showSection(link.dataset.section); }));
+  document.querySelectorAll('[data-archive-view]').forEach((link) => link.addEventListener('click', (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    showSection('archive', { archiveView: link.dataset.archiveView });
+  }));
   if (typeof window.addEventListener === 'function') window.addEventListener('popstate', () => showSection(sectionFromLocation(), { historyMode: 'none', archiveView: archiveViewFromLocation() }));
   filterToggle.addEventListener('click', () => setContextFilterOpen(filterPanel.hidden));
   $('#contextFilterClose').addEventListener('click', () => { setContextFilterOpen(false); filterToggle.focus(); });
@@ -167,9 +174,16 @@ if (typeof document !== 'undefined') (() => {
   document.addEventListener('fra:open-legacy-records', () => showSection('archive', { archiveView: 'legacy' }));
   document.addEventListener('fra:open-new-record', () => showSection('archive', { archiveView: 'upload' }));
   $('#archiveUploadBack').addEventListener('click', () => showSection('cases'));
-  ['#archiveReviewQueueLink', '#archiveTabularReviewQueueLink'].forEach((selector) => $(selector).addEventListener('click', () => { showSection('archive', { archiveView: 'legacy' }); $('#queueTitle').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }));
+  ['#archiveReviewQueueLink', '#archiveTabularReviewQueueLink'].forEach((selector) => $(selector).addEventListener('click', () => {
+    showSection('archive', { archiveView: 'legacy' });
+    const behavior = window.matchMedia?.('(prefers-reduced-motion: no-preference)')?.matches ? 'smooth' : 'auto';
+    $('#queueTitle').scrollIntoView?.({ behavior, block: 'start' });
+  }));
   $('#archiveModeCases').addEventListener('click', () => { showSection('cases'); document.dispatchEvent(new CustomEvent('fra:case-mode', { detail: { mode: 'cases' } })); });
   $('#archiveModeIntake').addEventListener('click', () => { showSection('cases'); document.dispatchEvent(new CustomEvent('fra:case-mode', { detail: { mode: 'intake' } })); });
   $('#archiveFilters').addEventListener('submit', (event) => { event.preventDefault(); loadArchive(); }); $('#refreshArchive').addEventListener('click', loadArchive); $('#reviewForm').addEventListener('submit', saveReview); $('#rejectExtractionButton').addEventListener('click', rejectExtraction); $('#promoteButton').addEventListener('click', promote); $('#contextDistrict').addEventListener('change', updateDependentContext); $('#contextBlock').addEventListener('change', updateBlockContext); $('#contextVillage').addEventListener('change', () => { state = FRAWorkspace.reduce(state, { type: 'context', value: { village: $('#contextVillage').value } }); publishContext(); loadArchive(); });
-  FRAWorkspace.ensureBrowserSession(fetch, (url) => window.location.assign(url)).then(async (user) => { if (!user) return; $('#staffName').textContent = user.display_name || 'Registry staff'; showSection(sectionFromLocation(), { historyMode: 'replace', archiveView: archiveViewFromLocation() }); await loadVillageOptions(); await loadArchive(); });
+  FRAWorkspace.ensureBrowserSession(fetch, (url) => window.location.assign(url)).then(async (user) => { if (!user) return; $('#staffName').textContent = user.display_name || 'Registry staff'; const scopeLabel = $('#staffScope'); if (scopeLabel) scopeLabel.textContent = user.restricted ? `Scope: ${user.scope}` : 'State-wide access'; state.user = user;
+    if (user.restricted) { await loadVillageOptions(); const scope = FRAWorkspace.defaultScope(user); $('#contextDistrict').value = scope.district; updateDependentContext(); if (scope.block) { $('#contextBlock').value = scope.block; updateBlockContext(); } showSection(sectionFromLocation(), { historyMode: 'replace', archiveView: archiveViewFromLocation() }); }
+    else { showSection(sectionFromLocation(), { historyMode: 'replace', archiveView: archiveViewFromLocation() }); await loadVillageOptions(); }
+    await loadArchive(); });
 })();

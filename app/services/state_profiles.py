@@ -57,3 +57,20 @@ def get_state_profile(code_or_name: str) -> StateProfile:
         return _PROFILES[key]
     except KeyError as error:
         raise UnsupportedStateError(code_or_name) from error
+
+# Standard state and union-territory profiles share the administrative normalization contract.
+_STATE_NAMES = {
+    'AP': 'Andhra Pradesh', 'AR': 'Arunachal Pradesh', 'AS': 'Assam', 'BR': 'Bihar',
+    'CG': 'Chhattisgarh', 'GA': 'Goa', 'GJ': 'Gujarat', 'HR': 'Haryana',
+    'HP': 'Himachal Pradesh', 'JH': 'Jharkhand', 'KA': 'Karnataka', 'KL': 'Kerala',
+    'MP': 'Madhya Pradesh', 'MH': 'Maharashtra', 'MN': 'Manipur', 'ML': 'Meghalaya',
+    'MZ': 'Mizoram', 'NL': 'Nagaland', 'OD': 'Odisha', 'PB': 'Punjab', 'RJ': 'Rajasthan',
+    'SK': 'Sikkim', 'TS': 'Telangana', 'TR': 'Tripura', 'UP': 'Uttar Pradesh',
+    'UK': 'Uttarakhand', 'WB': 'West Bengal', 'AN': 'Andaman and Nicobar Islands',
+    'CH': 'Chandigarh', 'DH': 'Dadra and Nagar Haveli and Daman and Diu', 'DL': 'Delhi',
+    'JK': 'Jammu and Kashmir', 'LA': 'Ladakh', 'LD': 'Lakshadweep', 'PY': 'Puducherry',
+    'IN': 'India',
+}
+for _code, _name in _STATE_NAMES.items():
+    _profile = StateProfile(_code, _name, ('state', 'district', 'block', 'village'), ('en',))
+    _PROFILES[_code.casefold()] = _PROFILES[_name.casefold()] = _profile

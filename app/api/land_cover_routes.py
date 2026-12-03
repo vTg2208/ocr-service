@@ -37,6 +37,8 @@ class AnalysisReview(BaseModel):
     state: Literal["verified", "rejected"]
     note: str = Field(min_length=1, max_length=4000)
     expected_revision: int = Field(ge=1)
+    # FRA claims only: classes the reviewer confirmed after checking the imagery.
+    confirmed_classes: list[Literal["trees", "built_area"]] = Field(default_factory=list, max_length=2)
 
 
 def private(data, status_code=200):
@@ -83,6 +85,56 @@ def analyse_claim(claim_id: uuid.UUID, payload: AnalysisRequest, user: Authentic
     return create(db, "fra_claim", claim_id, user, payload)
 
 
+class BatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    right_types: list[Literal["IFR", "CR", "CFR"]] = Field(default_factory=list)
+    district: str | None = Field(default=None, max_length=120)
+    block: str | None = Field(default=None, max_length=120)
+    village: str | None = Field(default=None, max_length=120)
+    min_interval_days: int = Field(default=0, ge=0, le=3650)
+
+
+@router.post("/api/fra/land-cover/batch", status_code=202)
+def queue_batch(payload: BatchRequest, user: AuthenticatedUser = Depends(require_reviewer), db: Session = Depends(get_db)):
+    """Queue land-cover analysis for every mapped, live FRA case in scope (idempotent)."""
+    from app.api.fra_access import scoped_location
+    from app.services.land_cover_monitoring import queue_fra_land_cover
+    district, block, village = scoped_location(user, payload.district, payload.block, payload.village)
+    report = queue_fra_land_cover(
+        db, actor_id=user.id, as_of=datetime.now(timezone.utc).date(), right_types=payload.right_types or None,
+        district=district, block=block, village=village,
+        min_interval_days=payload.min_interval_days,
+    )
+    report["batch_id"] = str(uuid.uuid4())
+    record_audit(db, actor_id=user.id, action="land_cover_batch_queued", entity_type="land_cover_batch",
+                 entity_id=uuid.UUID(report["batch_id"]), after=report)
+    db.commit()
+    return private(report, 202)
+
+
+@router.get("/api/fra/claims/{claim_id}/land-cover/changes")
+def claim_changes(claim_id: uuid.UUID, user: AuthenticatedUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.api.fra_access import claim_for_user
+    from app.services.land_cover_monitoring import land_cover_changes
+    return private(land_cover_changes(db, claim_for_user(db, claim_id, user)))
+
+
+@router.get("/api/fra/land-cover/monitoring")
+def monitoring(right_type: Literal["IFR", "CR", "CFR"] = "CFR", district: str | None = None,
+               block: str | None = None, village: str | None = None,
+               user: AuthenticatedUser = Depends(require_reviewer), db: Session = Depends(get_db)):
+    """Change-alert overview, CFR forests by default."""
+    from app.db.fra_models import FRAClaim
+    from app.services.fra_locations import claim_location, location_matches
+    from app.api.fra_access import scoped_location
+    from app.services.land_cover_monitoring import monitoring_overview
+    district, block, village = scoped_location(user, district, block, village)
+    claims = [claim for claim in db.scalars(select(FRAClaim).where(FRAClaim.right_type == right_type)
+                                            .order_by(FRAClaim.claim_number))
+              if location_matches(claim_location(claim), district=district, block=block, village=village)]
+    return private(monitoring_overview(db, claims))
+
+
 def approved_submission(db, plot_id, user):
     from app.api.user_portal_routes import own_plot
     own_plot(db, plot_id, user)
@@ -125,7 +177,8 @@ def review(analysis_id: uuid.UUID, payload: AnalysisReview, user: AuthenticatedU
     row = find_analysis(db, analysis_id, user)
     try:
         service.review_analysis(db, row, actor_id=user.id, state=payload.state, note=payload.note,
-                                expected_revision=payload.expected_revision)
+                                expected_revision=payload.expected_revision,
+                                confirmed_classes=payload.confirmed_classes)
         db.commit()
     except LandCoverError as error:
         db.rollback()

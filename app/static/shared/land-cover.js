@@ -121,11 +121,20 @@
       select.add(new Option('Verify supporting observation', 'verified')); select.add(new Option('Reject observation', 'rejected'));
       selectLabel.append(select);
       const noteLabel = el('label', 'Evidence checked and review reasons'); const note = el('textarea'); note.required = true; note.maxLength = 4000; note.rows = 3; noteLabel.append(note);
-      const save = el('button', 'Record review', 'primary-action'); save.type = 'submit'; review.append(selectLabel, noteLabel, save);
+      const save = el('button', 'Record review', 'primary-action'); save.type = 'submit'; review.append(selectLabel, noteLabel);
+      const confirmations = [];
+      const present = new Set(((analysis.summary || {}).classes || []).filter(row => row.pixels > 0).map(row => row.class_name));
+      if (analysis.target_type === 'fra_claim') [['trees', 'Confirm tree cover as forest cover'], ['built_area', 'Confirm built-up cover as homesteads']].forEach(([value, text]) => {
+        if (!present.has(value)) return;
+        const label = el('label', null, 'checkbox-label'); const box = el('input'); box.type = 'checkbox'; box.value = value;
+        label.append(box, document.createTextNode(` ${text} (only after checking field records or higher-resolution imagery)`)); confirmations.push(box); review.append(label);
+      });
+      review.append(save);
       review.onsubmit = async event => {
         event.preventDefault(); save.disabled = true;
         try {
-          await FRAApi.request(`/api/land-cover/${analysis.id}/review`, FRAApi.json('POST', { state: select.value, note: note.value, expected_revision: analysis.revision }));
+          const confirmed = select.value === 'verified' ? confirmations.filter(box => box.checked).map(box => box.value) : [];
+          await FRAApi.request(`/api/land-cover/${analysis.id}/review`, FRAApi.json('POST', { state: select.value, note: note.value, expected_revision: analysis.revision, confirmed_classes: confirmed }));
           if (version !== selection) return;
           message('Review recorded. Verified observations are available in the owning workspace.');
           document.dispatchEvent(new CustomEvent('land-cover:reviewed'));

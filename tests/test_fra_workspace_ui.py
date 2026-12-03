@@ -36,9 +36,7 @@ class FRAWorkspaceUITests(unittest.TestCase):
     def test_workspace_positions_cadastral_tools_as_supporting_evidence(self):
         html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
 
-        self.assertIn('class="rail-secondary" href="/cadastral-evidence"', html)
-        self.assertIn('class="rail-secondary-icon"', html)
-        self.assertIn("Cadastral evidence", html)
+        self.assertIn('<a href="/cadastral-evidence">Cadastral evidence</a>', html)
         self.assertNotIn("Back to Patta Registry", html)
 
     def test_workspace_keeps_digitization_details_in_case_documents(self):
@@ -87,7 +85,7 @@ class FRAWorkspaceUITests(unittest.TestCase):
         self.assertNotIn('class="context-bar"', html)
         self.assertEqual(html.count('class="workspace-heading-actions filter-host"'), 7)
         self.assertNotIn('class="overview-refresh filter-host"', html)
-        self.assertIn('<h1 id="dashboardTitle">Dashboard</h1>', html)
+        self.assertIn('<h1 id="dashboardTitle">Programme overview</h1>', html)
         self.assertIn('id="refreshDashboard" class="text-action refresh-action"', html)
         self.assertIn('src="/static/fra/icons/refresh.png"', html)
         self.assertTrue((UI_ROOT / "icons" / "refresh.png").is_file())
@@ -114,14 +112,14 @@ class FRAWorkspaceUITests(unittest.TestCase):
         for control in ('atlasFilters', 'imageryIngestionForm', 'recommendationFilters', 'reportVillage'):
             self.assertIn(f'id="{control}"', html)
 
-    def test_workspace_navigation_uses_supplied_section_icons(self):
+    def test_top_navigation_groups_secondary_tools_and_keeps_primary_sections_visible(self):
         html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
-        icon_names = ("overview.svg", "cases-nav.webp", "atlas.png", "assets.png", "planner.png", "reports.png")
-        for icon_name in icon_names:
-            with self.subTest(icon=icon_name):
-                self.assertIn(f'/static/fra/icons/{icon_name}', html)
-                self.assertTrue((UI_ROOT / "icons" / icon_name).is_file())
-        self.assertEqual(html.count('class="rail-icon"'), 7)  # Six FRA sections and Community services.
+        self.assertIn('<header class="workspace-topbar">', html)
+        self.assertIn('id="workspaceNav" class="workspace-nav"', html)
+        self.assertIn('<summary aria-label="Workspace tools">Tools</summary>', html)
+        self.assertIn('href="/fra#cases/upload" data-archive-view="upload"', html)
+        self.assertIn('href="/fra#cases/legacy" data-archive-view="legacy"', html)
+        self.assertIn('<a href="/staff-services">Community services</a>', html)
 
     def test_cases_workspace_exposes_intake_case_and_versioned_casework_controls(self):
         html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
@@ -198,15 +196,15 @@ class FRAWorkspaceUITests(unittest.TestCase):
         self.assertIn('<option value="submitted">Submitted</option>', html)
         self.assertNotIn('<option value="filed">', html)
 
-    def test_styles_have_existing_palette_visible_focus_and_mobile_layout(self):
+    def test_styles_have_shared_palette_visible_focus_and_mobile_layout(self):
+        html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
         css = (UI_ROOT / "styles.css").read_text(encoding="utf-8")
-        self.assertIn("--paper-100: oklch(96.5% .012 155);", css)
-        self.assertIn("--green-800: oklch(35% .09 155);", css)
+        polish = (UI_ROOT.parent / "shared" / "polish.css").read_text(encoding="utf-8")
+        self.assertIn('/static/shared/theme.css', html)
         self.assertIn(":focus-visible", css)
         self.assertIn("min-height: 44px", css)
         self.assertIn("@media (max-width: 760px)", css)
-        self.assertIn("prefers-reduced-motion", css)
-        self.assertNotIn("linear-gradient", css)
+        self.assertIn("prefers-reduced-motion: reduce", polish)
 
     def test_workspace_filter_is_a_responsive_popover_instead_of_a_top_toolbar(self):
         css = (UI_ROOT / "styles.css").read_text(encoding="utf-8")

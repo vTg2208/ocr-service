@@ -1,4 +1,4 @@
-"""Tamil Nadu reference-data import and privacy-safe FRA Atlas queries."""
+"""Village reference-data import and privacy-safe FRA Atlas queries."""
 
 from dataclasses import dataclass, field
 import hashlib
@@ -17,6 +17,12 @@ from app.services.asset_contracts import ASSET_CLASSES, ASSET_TAXONOMY_VERSION, 
 from app.services.fra_spatial_policy import _area_sqm
 from app.services.state_profiles import get_state_profile
 from app.services.fra_locations import claim_location, location_matches, matches
+from app.services.fra_potential_areas import (
+    LAYER as POTENTIAL_LAYER,
+    METHOD_VERSION as POTENTIAL_METHOD_VERSION,
+    compute_potential_areas,
+    potential_feature,
+)
 
 
 ADMINISTRATIVE_LAYERS = {"country", "state", "district", "block"}
@@ -26,9 +32,10 @@ SUPPORTING_LAYERS = {
     "groundwater_stress", "water_stress",
 }
 IMAGERY_LAYERS = {"satellite_imagery", "historical_imagery"}
+POTENTIAL_LAYERS = {POTENTIAL_LAYER}
 ATLAS_LAYERS = ADMINISTRATIVE_LAYERS | SUPPORTING_LAYERS | {
     "village", "claim", "title", "asset",
-} | IMAGERY_LAYERS
+} | IMAGERY_LAYERS | POTENTIAL_LAYERS
 
 
 class AtlasValidationError(ValueError):
@@ -45,7 +52,7 @@ class VillageImportReport:
 
 @dataclass(frozen=True)
 class AtlasFilters:
-    state: str = "TN"
+    state: str = "IN"
     district: str | None = None
     block: str | None = None
     village: str | None = None
@@ -91,6 +98,10 @@ class AtlasSummary:
     by_status: dict[str, int]
     by_district: dict[str, int]
     progress: dict[str, list[dict[str, Any]]]
+    # Advisory potential-area totals (see app/services/fra_potential_areas.py).
+    potential_candidate_count: int = 0
+    potential_cfr_area_sqm: float = 0.0
+    potential_ifr_area_sqm: float = 0.0
 
 
 def _normalized_multipolygon(raw: Any) -> dict:
@@ -100,8 +111,8 @@ def _normalized_multipolygon(raw: Any) -> dict:
     except (TypeError, ValueError) as error:
         raise AtlasValidationError(str(error)) from error
     min_x, min_y, max_x, max_y = parsed.bounds
-    if min_x < 76 or max_x > 81 or min_y < 8 or max_y > 14:
-        raise AtlasValidationError("Village geometry must fall within the Tamil Nadu reference extent.")
+    if min_x < 68 or max_x > 98 or min_y < 6 or max_y > 38:
+        raise AtlasValidationError("Village geometry must fall within the India reference extent.")
     return geometry
 
 
@@ -115,14 +126,15 @@ def _required_text(properties: dict, key: str) -> str:
 def import_village_profiles(session, payload: dict, *, actor_id) -> VillageImportReport:
     actor = session.get(User, actor_id)
     if actor is None or actor.role != "admin":
-        raise PermissionError("Tamil Nadu reference-data import requires an administrator.")
+        raise PermissionError("Village reference-data import requires an administrator.")
     if not isinstance(payload, dict) or payload.get("type") != "FeatureCollection":
         raise AtlasValidationError("Village reference data must be a GeoJSON FeatureCollection.")
     metadata = payload.get("metadata")
     if not isinstance(metadata, dict):
         raise AtlasValidationError("Village reference metadata is required.")
-    if metadata.get("state_code") != "TN" or metadata.get("state_name") != "Tamil Nadu":
-        raise AtlasValidationError("Only the Tamil Nadu state profile is supported.")
+    profile = get_state_profile(_required_text(metadata, "state_code"))
+    if profile.code == "IN" or metadata.get("state_name") != profile.name:
+        raise AtlasValidationError("Provide a matching state code and state name.")
     if not isinstance(metadata.get("synthetic"), bool):
         raise AtlasValidationError("Village reference metadata must explicitly declare synthetic true or false.")
     synthetic = metadata["synthetic"]
@@ -145,7 +157,6 @@ def import_village_profiles(session, payload: dict, *, actor_id) -> VillageImpor
 
     prepared: list[dict] = []
     seen: set[tuple[str, str, str, str]] = set()
-    profile = get_state_profile("TN")
     for feature in features:
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
             raise AtlasValidationError("Each village must be a GeoJSON Feature.")
@@ -153,8 +164,8 @@ def import_village_profiles(session, payload: dict, *, actor_id) -> VillageImpor
         if not isinstance(properties, dict):
             raise AtlasValidationError("Each village feature requires properties.")
         values = {
-            "state_code": "TN",
-            "state_name": "Tamil Nadu",
+            "state_code": profile.code,
+            "state_name": profile.name,
             "district_code": _required_text(properties, "district_code"),
             "district_name": profile.normalize_district(
                 _required_text(properties, "district_name")
@@ -223,7 +234,7 @@ def import_village_profiles(session, payload: dict, *, actor_id) -> VillageImpor
         entity_type="state_reference",
         entity_id=actor_id,
         after={
-            "state_code": "TN",
+            "state_code": profile.code,
             "version": version,
             "inserted": inserted,
             "updated": updated,
@@ -239,7 +250,7 @@ def _matches(value: str | None, expected: str | None) -> bool:
 
 
 def _village_matches(village: FRAVillageProfile, filters: AtlasFilters) -> bool:
-    if village.state_code != get_state_profile(filters.state).code:
+    if filters.state != "IN" and village.state_code != get_state_profile(filters.state).code:
         return False
     if not _matches(village.district_name, filters.district):
         return False
@@ -611,14 +622,18 @@ def atlas_features(session, filters: AtlasFilters, *, privileged: bool, actor_id
                     actor_id=actor_id,
                 )
             )
+    if POTENTIAL_LAYER in filters.layers:
+        for candidate in _potential_candidates(session, filters, all_villages, claims, references):
+            features.append(potential_feature(candidate, privileged=privileged))
     kind_order = {
         "administrative": 0,
         "village": 1,
         "reference": 2,
         "imagery": 3,
-        "claim": 4,
-        "title": 5,
-        "asset": 6,
+        "potential": 4,
+        "claim": 5,
+        "title": 6,
+        "asset": 7,
     }
     features.sort(key=lambda item: (kind_order[item["properties"]["kind"]], str(item["id"])))
     layer_counts: dict[str, int] = {}
@@ -629,14 +644,35 @@ def atlas_features(session, filters: AtlasFilters, *, privileged: bool, actor_id
         "type": "FeatureCollection",
         "features": features,
         "metadata": {
-            "state_code": "TN",
+            "state_code": filters.state,
             "synthetic_warning": "Synthetic sample data are not authoritative.",
             "asset_taxonomy_version": ASSET_TAXONOMY_VERSION,
             "asset_classes": sorted(ASSET_CLASSES),
             "layer_counts": dict(sorted(layer_counts.items())),
             "imagery_rendering": "coverage_index",
+            "potential_method_version": POTENTIAL_METHOD_VERSION,
         },
     }
+
+
+def _potential_candidates(session, filters: AtlasFilters, all_villages, claims, references):
+    """Advisory candidates for the villages in scope, honouring the Atlas filters."""
+    if filters.status and filters.status.casefold() != "advisory_candidate":
+        return []
+    if filters.claimant_category:
+        return []  # candidates have no rights holder
+    villages = [village for village in all_villages if _village_matches(village, filters)]
+    if not villages:
+        return []
+    assets = list(session.scalars(select(AssetFeature).where(AssetFeature.verification_state == "verified")))
+    candidates = compute_potential_areas(
+        villages, references, claims, assets, lambda claim: getattr(claim, "village_id", None),
+    )
+    return [
+        candidate for candidate in candidates
+        if (not filters.right_type or candidate.suggested_right_type == filters.right_type.upper())
+        and _area_matches(candidate.area_sqm, filters)
+    ]
 
 
 PENDING_STATUSES = {
@@ -686,7 +722,7 @@ def _progress_rows(claims: list[FRAClaim], state: str) -> dict[str, list[dict[st
     for claim in claims:
         location = claim_location(claim)
         values = {
-            "state": state_name,
+            "state": location.get("state") if state == "IN" else state_name,
             "district": location.get("district"),
             "block": location.get("block"),
             "village": location.get("village"),
@@ -738,7 +774,14 @@ def atlas_summary(session, filters: AtlasFilters) -> AtlasSummary:
     asset_count = sum(
         feature["properties"]["kind"] == "asset" for feature in feature_collection["features"]
     )
+    references = list(session.scalars(
+        select(SpatialReferenceFeature).where(SpatialReferenceFeature.published.is_(True))
+    ))
+    potential = _potential_candidates(session, filters, all_villages, claims, references)
     return AtlasSummary(
+        potential_candidate_count=len(potential),
+        potential_cfr_area_sqm=round(sum(c.area_sqm for c in potential if c.suggested_right_type == "CFR"), 2),
+        potential_ifr_area_sqm=round(sum(c.area_sqm for c in potential if c.suggested_right_type == "IFR"), 2),
         village_count=len(matching_villages),
         claim_count=stats["total_claims"],
         title_count=stats["title_count"],

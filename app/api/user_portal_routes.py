@@ -15,24 +15,47 @@ from app.config import get_settings
 from app.db.models import User, utcnow
 from app.db.user_plot_models import AccountCredential, UserPlot
 from app.db.session import get_db
+from app.db.community_models import CommunityProfile
 from app.services.account_passwords import hash_password, verify_password
 from app.services.audit import record_audit
 
 router = APIRouter(tags=['User portal'])
 
+def normalized_email(value: str) -> str:
+    value = value.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value) or len(value) > 254:
+        raise ValueError('Enter a valid email address.')
+    return value
+
 class LoginInput(BaseModel):
-    username: str = Field(min_length=3, max_length=80)
+    email: str | None = None
+    username: str | None = Field(default=None, min_length=3, max_length=80)
     password: str = Field(min_length=1, max_length=128)
-    @field_validator('username')
+
+    @field_validator('email')
     @classmethod
-    def username_key(cls, value):
-        value = value.strip().lower()
-        if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{2,79}', value):
-            raise ValueError('Use 3–80 letters, numbers, dots, hyphens or underscores.')
+    def email_key(cls, value):
+        return normalized_email(value) if value is not None else None
+
+class RegisterInput(BaseModel):
+    email: str
+    phone: str
+    password: str = Field(min_length=10, max_length=128)
+    display_name: str = Field(min_length=1, max_length=120)
+
+    @field_validator('email')
+    @classmethod
+    def email_key(cls, value):
+        return normalized_email(value)
+
+    @field_validator('phone')
+    @classmethod
+    def phone_key(cls, value):
+        value = re.sub(r'[\s()\-]', '', value)
+        if not re.fullmatch(r'\+?[0-9]{10,15}', value):
+            raise ValueError('Enter a phone number with 10 to 15 digits, including country code if needed.')
         return value
 
-class RegisterInput(LoginInput):
-    display_name: str = Field(min_length=1, max_length=120)
     @field_validator('display_name')
     @classmethod
     def nonempty_name(cls, value):
@@ -61,13 +84,15 @@ def register(payload: RegisterInput, db: Session = Depends(get_db)):
         encoded = hash_password(payload.password)
     except ValueError as error:
         raise HTTPException(422, str(error))
-    user = User(external_id=payload.username, display_name=payload.display_name, role='user')
+    user = User(external_id='local:' + str(uuid.uuid4()), display_name=payload.display_name, role='user')
     try:
         db.add(user); db.flush()
-        db.add(AccountCredential(user_id=user.id, password_hash=encoded)); db.commit()
+        db.add(AccountCredential(user_id=user.id, email=payload.email, password_hash=encoded))
+        db.add(CommunityProfile(user_id=user.id, email=payload.email, phone=payload.phone))
+        db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, 'This username is unavailable. Choose another or sign in.')
+        raise HTTPException(409, 'This email is already registered. Sign in to your account.')
     response = browser_session(user); response.status_code = 201
     return response
 
@@ -75,11 +100,15 @@ def register(payload: RegisterInput, db: Session = Depends(get_db)):
 def login(payload: LoginInput, db: Session = Depends(get_db)):
     if not get_settings().local_auth_enabled:
         raise HTTPException(403, 'Use the configured single sign-on service.')
-    user = db.scalar(select(User).where(User.external_id == payload.username))
-    credential = db.get(AccountCredential, user.id) if user else None
+    if payload.email:
+        credential = db.scalar(select(AccountCredential).where(AccountCredential.email == payload.email))
+        user = db.get(User, credential.user_id) if credential else None
+    else:
+        user = db.scalar(select(User).where(User.external_id == (payload.username or '').strip().lower()))
+        credential = db.get(AccountCredential, user.id) if user else None
     correct = verify_password(payload.password, credential.password_hash if credential else DUMMY_HASH)
     if not correct or not credential or user.role not in {'user', 'reviewer', 'admin'}:
-        raise HTTPException(401, 'Username or password is incorrect.')
+        raise HTTPException(401, 'Email or password is incorrect.')
     return browser_session(user)
 
 class PlotInput(BaseModel):

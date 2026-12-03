@@ -8,7 +8,9 @@ from app.db.models import GEOJSON_MULTIPOLYGON, utcnow
 
 class AccountCredential(Base):
     __tablename__ = 'account_credentials'
+    __table_args__ = (Index('uq_account_credentials_email', 'email', unique=True),)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey('users.id'), primary_key=True)
+    email: Mapped[str | None] = mapped_column(String(254))
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
 
 class UserPlot(Base):

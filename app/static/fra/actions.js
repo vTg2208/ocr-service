@@ -2,6 +2,7 @@
 (() => {
   const host=document.getElementById('staffActionQueue');
   if(!host)return;
+  const queue=host.closest('details') || host;
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
   let offset=0,category='',version=0;
   const categories=['plot_reviews','mapping_requests','ticket_replies','archive_review','intake_triage','claims_review','spatial_disposition','processing_failures','analysis_failures','satellite_review','unverified_observations','referrals'];
@@ -29,7 +30,7 @@
         list.append(row);
       });
       previous.disabled=offset===0;next.disabled=offset+data.limit>=data.total;
-    }catch(error){if(current!==version)return;if(error.status===403){host.hidden=true;}else summary.textContent=error.message;}
+    }catch(error){if(current!==version)return;if(error.status===403){queue.hidden=true;}else summary.textContent=error.message;}
   }
   select.onchange=()=>{category=select.value;offset=0;load();};
   previous.onclick=()=>{offset=Math.max(0,offset-25);load();};next.onclick=()=>{offset+=25;load();};refresh.onclick=load;

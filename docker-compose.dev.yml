@@ -1,0 +1,47 @@
+# Development overlay: hot reload, mounted source, debug logging, test tools.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Edits under app/ reload the API automatically. The worker does not reload;
+# restart it after changing job code:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml restart worker
+# Run the test suite inside the container:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api python -m pytest tests -q
+
+x-dev-source: &dev-source
+  - ./app:/app/app
+  - ./scripts:/app/scripts
+  - ./migrations:/app/migrations
+  - ./data:/app/data
+  - ./tests:/app/tests
+  - ./alembic.ini:/app/alembic.ini:ro
+
+x-dev-environment: &dev-environment
+  ENVIRONMENT: development
+  LOG_LEVEL: DEBUG
+  # File-change events do not cross Docker Desktop bind mounts reliably on
+  # Windows and macOS; polling makes reload work everywhere.
+  WATCHFILES_FORCE_POLLING: "true"
+
+services:
+  db:
+    # Reachable from host tools (psql, pgAdmin, DBeaver) on localhost only.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  api:
+    build:
+      target: dev
+    image: aranyasetu-api:dev
+    command: ["sh", "-c", "python -m scripts.migrate && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app"]
+    environment:
+      <<: *dev-environment
+    volumes: *dev-source
+
+  worker:
+    build:
+      target: dev
+    image: aranyasetu-worker:dev
+    environment:
+      <<: *dev-environment
+    volumes: *dev-source

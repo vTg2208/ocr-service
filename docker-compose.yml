@@ -1,43 +1,86 @@
+# AranyaSetu - complete local stack.
+#
+#   docker compose up --build            # start (Ctrl+C to stop)
+#   docker compose up -d --build         # start in the background
+#
+# Development with hot reload:  add  -f docker-compose.yml -f docker-compose.dev.yml
+# Production-shaped settings:   add  -f docker-compose.yml -f docker-compose.prod.yml
+# Full instructions: README.md -> "Quick start with Docker Compose" and docs/DOCKER.md.
+#
+# Values such as ${POSTGRES_PASSWORD} are read from the `.env` file next to this
+# file (copy .env.example to .env). Defaults are for local demonstration only.
+
 name: aranyasetu
+
+x-app-environment: &app-environment
+  # Container-internal addresses. These always use Compose service names and
+  # override anything in .env, so a .env written for running outside Docker
+  # (SQLite, localhost) cannot break the containers.
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ocr}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-ocr_land}
+  SECURE_UPLOAD_DIR: /var/lib/aranyasetu/private_uploads
+  LAND_COVER_WEIGHTS_PATH: /var/lib/aranyasetu/models/dynamic_world.pt
+  REDIS_URL: redis://redis:6379/0
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+
+x-app-env-files: &app-env-files
+  - path: .env.example
+  - path: .env
+    required: false
 
 services:
   redis:
     image: redis:7.4-alpine
+    # Holds only short-lived request-quota counters, so persistence is off.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
+
   db:
     image: postgis/postgis:16-3.4
+    # The image creates the PostGIS extensions in POSTGRES_DB on first start;
+    # the API container then applies the Alembic migrations.
     environment:
-      POSTGRES_DB: ocr_land
-      POSTGRES_USER: ocr
-      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: ${POSTGRES_DB:-ocr_land}
+      POSTGRES_USER: ${POSTGRES_USER:-ocr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    # No host port: only the API and worker reach the database. The dev
+    # override publishes it on 127.0.0.1 for database tools.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ocr -d ocr_land"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 20s
+
   clamav:
     image: clamav/clamav:1.4
     volumes:
       - clamav_data:/var/lib/clamav
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "clamdcheck.sh"]
       interval: 30s
       timeout: 10s
       retries: 10
+      # The first start downloads virus definitions, which can take minutes.
+      start_period: 180s
+
   api:
-    build: .
+    build:
+      context: .
+      target: runtime
     image: aranyasetu-api:local
-    env_file:
-      - path: .env.example
-      - path: .env
-        required: false
+    env_file: *app-env-files
+    environment:
+      <<: *app-environment
     depends_on:
       redis:
         condition: service_healthy
@@ -45,10 +88,8 @@ services:
         condition: service_healthy
       clamav:
         condition: service_healthy
-    ports: ["8000:8000"]
-    environment:
-      SECURE_UPLOAD_DIR: /var/lib/aranyasetu/private_uploads
-      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
     volumes:
       - private_uploads:/var/lib/aranyasetu/private_uploads
       - paddle_models:/root/.paddlex
@@ -58,28 +99,37 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 60s
+
   worker:
     build:
       context: .
+      target: runtime
       args:
         LAND_COVER_ML: "true"
     image: aranyasetu-worker:local
     command: ["python", "-m", "scripts.run_fra_jobs", "--forever"]
-    env_file:
-      - path: .env.example
-      - path: .env
-        required: false
+    env_file: *app-env-files
+    environment:
+      <<: *app-environment
     depends_on:
       api:
         condition: service_healthy
-    environment:
-      SECURE_UPLOAD_DIR: /var/lib/aranyasetu/private_uploads
-      LAND_COVER_WEIGHTS_PATH: /var/lib/aranyasetu/models/dynamic_world.pt
     volumes:
       - private_uploads:/var/lib/aranyasetu/private_uploads
       - paddle_models:/root/.paddlex
       - land_cover_models:/var/lib/aranyasetu/models
     restart: unless-stopped
+    # The worker serves no HTTP; report healthy while it can reach the database.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, psycopg; psycopg.connect(os.environ['DATABASE_URL'].replace('+psycopg', ''), connect_timeout=5).close()"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+# Named volumes survive `docker compose down` and image rebuilds.
+# Only `docker compose down -v` deletes them.
 volumes:
   postgres_data:
   clamav_data:

@@ -35,6 +35,8 @@ from app.api.community_routes import router as community_router
 from app.api.land_cover_routes import router as land_cover_router
 from app.api.oidc_routes import router as oidc_router
 from app.api.document_evidence_routes import router as document_evidence_router
+from app.api.iot_routes import router as iot_router
+from app.api.admin_jurisdiction_routes import router as admin_jurisdiction_router
 from starlette.middleware.sessions import SessionMiddleware
 from app.api.auth import SESSION_COOKIE, get_current_user
 from app.config import get_settings
@@ -47,6 +49,11 @@ settings = get_settings()
 
 class RevalidatingStaticFiles(StaticFiles):
     async def get_response(self, path, scope):
+        workspace = {"fra": "/fra", "user": "/my-plots", "staff-services": "/staff-services",
+                     "cadastral-evidence": "/cadastral-evidence"}
+        parts = path.replace(chr(92), "/").strip("/").split("/")
+        if parts[0] in workspace and (len(parts) == 1 or parts[-1].endswith(".html")):
+            return RedirectResponse(workspace[parts[0]], status_code=307)
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-cache"
         return response
@@ -99,6 +106,8 @@ app.include_router(document_evidence_router)
 app.include_router(user_portal_router)
 app.include_router(community_router)
 app.include_router(land_cover_router)
+app.include_router(iot_router)
+app.include_router(admin_jurisdiction_router)
 app.include_router(cadastral_registry_router)
 app.include_router(fra_router)
 app.include_router(fra_archive_router)
@@ -135,7 +144,14 @@ async def login_ui() -> FileResponse:
 
 
 @app.get("/cadastral-evidence", include_in_schema=False)
-async def cadastral_evidence_ui() -> FileResponse:
+async def cadastral_evidence_ui(request: Request, db: Session = Depends(get_db)):
+    try:
+        user = get_current_user(authorization=request.headers.get("Authorization"),
+                                session_token=request.cookies.get(SESSION_COOKIE), db=db)
+    except HTTPException:
+        return RedirectResponse("/login")
+    if user.role not in {"reviewer", "admin"}:
+        return RedirectResponse("/my-plots")
     return workspace_html("cadastral-evidence")
 
 

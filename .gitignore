@@ -19,6 +19,7 @@ tmp/
 # Local OCR models and runtime artifacts
 uploads/
 private_uploads/
+backups/
 *.db
 /models/
 .paddleocr/

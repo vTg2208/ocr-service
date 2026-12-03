@@ -4,7 +4,7 @@ The open-source satellite integration is documented in
 [Open-source land cover](docs/OPEN_SOURCE_LAND_COVER.md). It connects real
 Sentinel-2 acquisition and pretrained Dynamic World inference to approved user
 plots and FRA boundaries, with private results and explicit staff review. The
-current database migration head is `20261114_0019`. See
+current database migration head is `20261202_0021`. See
 [implementation and readiness checks](docs/PROJECT_READINESS.md) for the current
 completion status, production configuration and verification commands.
 For automatic approval-to-analysis behavior and the remaining exact model
@@ -158,53 +158,66 @@ docs/                     Operations, privacy, specifications, and implementatio
 migrations/               Alembic database migrations
 scripts/                  Import, user, token, backup, and restore commands
 tests/                    Python and browser-logic test suites
-docker-compose.yml        API, PostGIS, and ClamAV development stack
-Dockerfile                Production-shaped API image
+docker-compose.yml        Full stack: API + frontend, worker, PostGIS, Redis, ClamAV
+docker-compose.dev.yml    Development overlay (hot reload, source mounts, test tools)
+docker-compose.prod.yml   Production overlay (production settings, log rotation)
+Dockerfile                API/worker image (runtime and dev targets)
 ```
 
 ## Quick start with Docker Compose
 
+This is the recommended way for every team member to run AranyaSetu. You only
+need Docker; Python, PostgreSQL/PostGIS and the OCR libraries run in containers.
+**The complete guide is [docs/DOCKER.md](docs/DOCKER.md)**. It covers development
+and production modes, backup and restore, resetting, and troubleshooting.
+
 ### Prerequisites
 
-- Docker Desktop or Docker Engine with Compose
-- At least several gigabytes of free disk space for OCR models and container images
-- Internet access during the first build and first OCR model download
+- Docker Desktop (Windows/macOS) or Docker Engine with the Compose plugin 2.24+ (Linux)
+- 6–8 GB of memory assigned to Docker and about 10 GB of free disk space
+- Internet access during the first build, first OCR use, and satellite analysis
 
-### 1. Clone the repository
+### 1. Clone the repository and create `.env`
 
 ```bash
 git clone <repository-url> aranyasetu
 cd aranyasetu
-```
-
-### 2. Create the environment file
-
-```bash
 cp .env.example .env
 ```
 
-PowerShell:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Generate an authentication secret:
+The defaults are enough for a local demonstration. To change the database
+password, set `POSTGRES_PASSWORD` in `.env` **before the first start**. Compose builds
+the containers' database, Redis, ClamAV and storage addresses itself. To
+generate a session-signing secret for `AUTH_SECRET` without installing Python:
 
 ```bash
-python -c "import secrets; print(secrets.token_hex(32))"
+docker run --rm python:3.11-slim python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Place the generated value in `.env` as `AUTH_SECRET`. The sample Compose database uses the password `change-me`; if you change it, update both `DATABASE_URL` and the database service password in `docker-compose.yml`.
-
-### 3. Build and start the services
+### 2. Build and start the services
 
 ```bash
-docker compose up -d --build
-docker compose ps
+docker compose up --build        # foreground; Ctrl+C stops
+docker compose up -d --build     # or in the background
+docker compose ps                # wait until every service is healthy
 ```
 
-The API container waits for PostGIS and ClamAV, applies Alembic migrations, and then starts Uvicorn on port `8000`. After API readiness, the separate worker starts polling durable FRA jobs. Each running job has a renewable lease; interrupted work is recovered and retried with bounded backoff, while permanent failures are quarantined for reviewer action.
+The API container waits for PostGIS, Redis and ClamAV, applies Alembic migrations, and then starts Uvicorn on port `8000`. After API readiness, the separate worker starts polling durable FRA jobs. Each running job has a renewable lease; interrupted work is recovered and retried with bounded backoff, while permanent failures are quarantined for reviewer action.
+
+### 3. Install the land-cover model and verify the stack
+
+```bash
+docker compose run --rm --no-deps worker python -m scripts.install_land_cover_model
+docker compose restart worker
+docker compose exec api python -m scripts.docker_smoke_test
+docker compose exec worker python -m scripts.docker_smoke_test --role worker
+```
+
+Each smoke test should end with `0 failed`.
+
+For hot reload during development use
+`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`;
+see [docs/DOCKER.md](docs/DOCKER.md#development-mode-hot-reload).
 
 ### 4. Import development reference data
 
@@ -223,7 +236,12 @@ The GeoJSON file contains 52 synthetic parcels, including irregular shapes used 
 - Liveness: <http://localhost:8000/health>
 - Database readiness: <http://localhost:8000/health/ready>
 
-For the local sample configuration, sign in with access code `1234` or the value assigned to `DEMO_ACCESS_CODE`.
+For the local sample configuration, sign in with access code `1234` or the value assigned to `DEMO_ACCESS_CODE` (a reviewer session). Citizens can create an account on the sign-in page. To create a named admin account:
+
+```bash
+docker compose exec api python -m scripts.create_user priya --display-name "Priya" --role admin
+docker compose exec api python -m scripts.set_account_password priya
+```
 
 Seed the complete invented Tamil Nadu FRA story after migrations:
 
@@ -253,7 +271,7 @@ for the exact provenance and expected `awaiting_user_model` and
 docker compose down
 ```
 
-Named volumes preserve the database, private uploads, ClamAV definitions, and downloaded Paddle models. `docker compose down -v` also deletes those volumes and their data; use it only when a full reset is intended.
+Named volumes preserve the database, private uploads, land-cover weights, ClamAV definitions, and downloaded Paddle models. `docker compose down -v` also deletes those volumes and their data; use it only when a full reset is intended. Backup and restore commands are in [docs/DOCKER.md](docs/DOCKER.md#backup-and-restore).
 
 ## Local development without the full stack
 
@@ -317,6 +335,19 @@ The access-code authentication is intentionally temporary. Before a real deploym
 - configure the authority's OIDC authorization-code/PKCE provider and disable local login;
 - provision staff identities and roles from the trusted identity system;
 - rotate `AUTH_SECRET` and invalidate temporary sessions.
+
+### District-scoped reviewers
+
+A reviewer with no assignment is state-wide. An administrator can limit a reviewer to one or more districts (optionally one block/taluk within a district) and record their department:
+
+```sh
+python -m scripts.assign_jurisdiction --admin <admin> --user <reviewer> --area Thanjavur --department forest
+python -m scripts.assign_jurisdiction --admin <admin> --user <reviewer> --area "Salem/Attur"
+python -m scripts.assign_jurisdiction --admin <admin> --user <reviewer> --state-wide
+python -m scripts.assign_jurisdiction --list
+```
+
+The same is available as `GET /api/admin/jurisdictions` and `PUT /api/admin/users/{external_id}/jurisdictions` (administrators only, audited). A scoped reviewer only sees and acts on cases whose location falls in their area; cases with no resolvable district are outside every scope. Dashboards, the Atlas, monitoring, assets and sensors are pinned to the assigned district (with several, the workspace asks for one). Outside the area the Atlas falls back to the public view. Departments are recorded and shown; they do not change permissions. Administrators are always state-wide.
 
 ### Bearer-token development access
 
@@ -388,6 +419,27 @@ The `/api/fra/*` domain covers rights holders, Gram Sabhas, IFR/CR/CFR claims, v
 Satellite observations are supporting evidence and do not determine legal validity. DSS recommendations are advisory and do not approve or sanction benefits. See the [FRA foundation guide](docs/FRA_FOUNDATION.md) for routes, roles, imagery processing, scheme rules, and limitations.
 
 The connected operational routes additionally provide archive batch ingestion, registry-to-FRA intake, native case workspaces, vector staging/publication, imagery jobs and reports, verified fact derivation, versioned scheme catalogue entries, and privacy-minimized verifier/planner dashboards. The Atlas exposes imagery coverage and thematic reference layers with synchronized hierarchy, right, lifecycle, year, category, and area filters.
+
+### Monitoring, prioritisation and field-sensor routes
+
+All outputs below are advisory screening aids with a disclaimer in the response.
+
+| Method | Route | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/fra/atlas/features?layers=potential_fra_area` | Signed in; detail for reviewers | Advisory potential CFR/IFR areas (`fra-potential-areas-v1`); never claims |
+| `GET` | `/api/fra/dss/insights` | Signed in; own cases unless reviewer | Explainable need index and similar-case scheme suggestions (`fra-dss-insights-v1`) |
+| `POST` | `/api/fra/land-cover/batch` | Reviewer | Queue land-cover analysis for every mapped FRA case, skipping recent requests |
+| `GET` | `/api/fra/land-cover/monitoring` | Reviewer | CFR change alerts across cases |
+| `GET` | `/api/fra/claims/{id}/land-cover/changes` | Case access | Land-cover change between observations for one case |
+| `GET`/`POST` | `/api/iot/devices` | Reviewer | List or register field sensors; registration returns a one-time device token |
+| `PATCH` | `/api/iot/devices/{id}` | Reviewer | Activate or deactivate a device |
+| `POST` | `/api/iot/devices/{id}/token` | Reviewer | Rotate a device token |
+| `GET` | `/api/iot/devices/{id}/readings` | Reviewer | Recent readings with reference-limit flags |
+| `POST` | `/api/iot/readings` | Device (`X-Device-Token`) | Idempotent batch of up to 500 readings |
+
+Groundwater depth sensors feed the DSS: when no published groundwater layer covers a case, the median of at least three depth-to-water readings from the last 90 days sets `groundwater_status` (≤10 m low, 10–20 m moderate, 20–40 m high, >40 m critical; source marked `sensor_observation`), and recent water-quality exceedances are listed in `source_quality_flags`. Synthetic sensors only inform synthetic villages.
+
+Reviewers confirm `trees` → `forest_cover` and `built_area` → `homestead` through `confirmed_classes` when verifying an FRA land-cover analysis. Scheduled monitoring and the synthetic sensor demo are described in the [Docker guide](docs/DOCKER.md#scheduled-forest-monitoring-and-demo-sensors).
 
 ## API examples
 
@@ -597,6 +649,8 @@ Check that the private upload volume or S3 object still exists and that the curr
 
 ## Additional documentation
 
+- [Running with Docker: setup, dev/prod, backup, troubleshooting](docs/DOCKER.md)
+- [Implementation matrix and Docker acceptance checklist](docs/IMPLEMENTATION_MATRIX.md)
 - [Architecture and implementation guide](docs/ARCHITECTURE.md)
 - [Operations guide](docs/OPERATIONS.md)
 - [Privacy and retention baseline](docs/PRIVACY_RETENTION.md)

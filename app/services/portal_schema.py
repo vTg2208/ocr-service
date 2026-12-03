@@ -9,3 +9,6 @@ def assert_portal_schema(bind):
     columns={column['name'] for column in schema.get_columns('contact_otps')}
     if 'delivery_method' not in columns:
         raise RuntimeError('Database update required. Run python -m scripts.migrate. Missing contact delivery migration.')
+
+    if 'email' not in {column['name'] for column in schema.get_columns('account_credentials')}:
+        raise RuntimeError('Database update required. Run python -m scripts.migrate. Missing account email migration.')

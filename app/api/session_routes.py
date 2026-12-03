@@ -15,6 +15,7 @@ from app.api.auth import (
     get_current_user,
 )
 from app.config import get_settings
+from app.services.jurisdiction import describe
 from app.db.models import User
 from app.db.session import get_db
 
@@ -74,6 +75,10 @@ def current_session(user: AuthenticatedUser = Depends(get_current_user)):
         "external_id": user.external_id,
         "display_name": user.display_name,
         "role": user.role,
+        "jurisdictions": [{"district": district, "block": block} for district, block in user.jurisdictions],
+        "department": user.department,
+        "scope": describe(user),
+        "restricted": user.restricted,
     }
 
 

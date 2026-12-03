@@ -8,7 +8,7 @@ const FRAAtlasUI = (() => {
   function contextFilters(form) {
     const layers = [...form.querySelectorAll('[name="layers"]:checked')].map((item) => item.value).join(',');
     return {
-      state: 'TN',
+      state: 'IN',
       district: document.querySelector('#contextDistrict')?.value || '',
       block: document.querySelector('#contextBlock')?.value || '',
       village: document.querySelector('#contextVillage')?.value || '',
@@ -26,7 +26,9 @@ const FRAAtlasUI = (() => {
     const visual = properties.kind === 'asset' ? assetVisualFor(properties.asset_class) : null;
     return {
       name: visual?.label || properties.name || properties.village || properties.claim_number || properties.title_number || properties.asset_class || 'Mapped feature',
-      meta: [properties.district, properties.layer, properties.collection, properties.right_type, properties.status || properties.verification_state, properties.source_authority].filter(Boolean).join(' · '),
+      meta: properties.kind === 'potential'
+        ? [properties.district, `${Number(properties.area_sqm || 0).toLocaleString('en-IN')} m²`, properties.evidence_asset_count ? `${properties.evidence_asset_count} verified observations` : 'forest reference only', 'advisory, not a claim'].filter(Boolean).join(' · ')
+        : [properties.district, properties.layer, properties.collection, properties.right_type, properties.status || properties.verification_state, properties.source_authority].filter(Boolean).join(' · '),
       spritePosition: visual?.spritePosition || null,
       color: visual?.color || null,
     };
@@ -44,6 +46,10 @@ const FRAAtlasUI = (() => {
       { label: 'Pending', value: Number(data.pending_claim_count || 0) },
       { label: 'Claimed area', value: area(data.claimed_area_sqm) },
       { label: 'Granted area', value: area(data.granted_area_sqm) },
+      ...(data.potential_candidate_count === undefined ? [] : [
+        { label: 'Potential CFR area (advisory)', value: area(data.potential_cfr_area_sqm) },
+        { label: 'Potential IFR area (advisory)', value: area(data.potential_ifr_area_sqm) },
+      ]),
     ];
   }
   function drillDetail(row = {}) {
@@ -67,7 +73,7 @@ if (typeof document !== 'undefined') (() => {
   const results = document.querySelector('#atlasResults'); const summaryNode = document.querySelector('#atlasSummary');
   const featureCount = document.querySelector('#atlasFeatureCount'); let map; let featureLayer; let loaded = false;
   const requests = FRAApi.requestGate();
-  const colors = { administrative: '#52728a', village: '#486b4b', reference: '#517b67', imagery: '#315f91', claim: '#bf6d2c', title: '#146b67', asset: '#6c4d8e' };
+  const colors = { administrative: '#52728a', village: '#486b4b', reference: '#517b67', imagery: '#315f91', claim: '#bf6d2c', title: '#146b67', asset: '#6c4d8e', potential: '#b8860b' };
   function presentation(properties) { return FRAAtlasUI.featurePresentation(properties, FRAAssetsUI.visualFor); }
   function assetMarkerHtml(properties) { const item = presentation(properties); return `<span class="asset-icon-frame asset-marker-glyph" aria-hidden="true"><span class="asset-sprite-icon" style="background-position:${item.spritePosition}" aria-hidden="true"></span></span>`; }
   function assetIcon(properties, className) { const item = presentation(properties); const frame = document.createElement('span'); const glyph = document.createElement('span'); frame.className = `asset-icon-frame ${className}`; frame.setAttribute('aria-label', item.name); glyph.className = 'asset-sprite-icon'; glyph.style.backgroundPosition = item.spritePosition; glyph.setAttribute('aria-hidden', 'true'); frame.appendChild(glyph); return frame; }
@@ -76,10 +82,10 @@ if (typeof document !== 'undefined') (() => {
     if (typeof L === 'undefined') {
       const mapNode = document.querySelector('#atlasMap'); mapNode.classList.add('map-unavailable'); mapNode.textContent = 'The interactive map could not load. The filtered record list and summary remain available.'; return false;
     }
-    map = L.map('atlasMap', { zoomControl: true }).setView([11.1, 78.65], 7);
+    map = L.map('atlasMap', { zoomControl: true }).setView([22.5, 80], 5);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
     featureLayer = L.geoJSON([], {
-      style: (feature) => { const props = feature.properties || {}; const color = presentation(props).color || colors[props.kind] || '#315a3a'; const contextual = props.kind === 'village' || props.kind === 'administrative'; return { color, fillColor: color, weight: contextual ? 1.5 : 2, fillOpacity: contextual ? 0.06 : 0.22 }; },
+      style: (feature) => { const props = feature.properties || {}; const color = presentation(props).color || colors[props.kind] || '#315a3a'; const contextual = props.kind === 'village' || props.kind === 'administrative'; if (props.kind === 'potential') return { color, fillColor: color, weight: 2, dashArray: '6 4', fillOpacity: props.suggested_right_type === 'IFR' ? 0.3 : 0.12 }; return { color, fillColor: color, weight: contextual ? 1.5 : 2, fillOpacity: contextual ? 0.06 : 0.22 }; },
       pointToLayer: (feature, latlng) => { const props = feature.properties || {}; if (props.kind === 'asset') return L.marker(latlng, { icon: L.divIcon({ className: 'asset-map-marker', html: assetMarkerHtml(props), iconSize: [34, 34], iconAnchor: [17, 17], popupAnchor: [0, -18] }) }); return L.circleMarker(latlng, { radius: 7, color: colors[props.kind] || '#315a3a', fillOpacity: 0.75 }); },
       onEachFeature: (feature, layer) => { const item = presentation(feature.properties || {}); layer.bindTooltip(item.name, { direction: 'top' }); },
     }).addTo(map);
@@ -108,9 +114,9 @@ if (typeof document !== 'undefined') (() => {
   function renderFeatures(collection) {
     results.replaceChildren(); const features = collection.features || []; featureCount.textContent = `${features.length} ${features.length === 1 ? 'feature' : 'features'}`;
     features.forEach((feature) => { const props = feature.properties || {}; const item = presentation(props); const row = document.createElement('li'); const kind = props.kind === 'asset' ? assetIcon(props, 'atlas-asset-glyph') : document.createElement('span'); const name = document.createElement('strong'); const meta = document.createElement('small'); if (props.kind !== 'asset') { kind.className = `kind-mark kind-${props.kind}`; kind.textContent = props.kind; } else { row.classList.add('atlas-asset-record'); } name.textContent = item.name; meta.textContent = item.meta; row.append(kind, name, meta); const target = FRAAtlasUI.caseTarget(props); if (target) { row.classList.add('atlas-case-link'); row.tabIndex = 0; row.setAttribute('role', 'link'); const open = () => { document.querySelector('[data-section="cases"]')?.click(); setTimeout(() => document.dispatchEvent(new CustomEvent('fra:open-case', { detail: target })), 0); }; row.addEventListener('click', open); row.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } }); } results.appendChild(row); });
-    if (!features.length) { const empty = document.createElement('li'); empty.className = 'empty-row'; empty.textContent = 'No features match these Tamil Nadu filters.'; results.appendChild(empty); }
+    if (!features.length) { const empty = document.createElement('li'); empty.className = 'empty-row'; empty.textContent = 'No features match these selected filters.'; results.appendChild(empty); }
     ensureMap(); if (!featureLayer) return; featureLayer.clearLayers(); featureLayer.addData(collection);
-    try { const bounds = featureLayer.getBounds(); if (bounds.isValid()) map.fitBounds(bounds, { padding: [22, 22], maxZoom: 13 }); else map.setView([11.1, 78.65], 7); } catch (_) { map.setView([11.1, 78.65], 7); }
+    try { const bounds = featureLayer.getBounds(); if (bounds.isValid()) map.fitBounds(bounds, { padding: [22, 22], maxZoom: 13 }); else map.setView([22.5, 80], 5); } catch (_) { map.setView([22.5, 80], 5); }
     setTimeout(() => map.invalidateSize(), 0);
   }
   async function load() {
@@ -123,8 +129,8 @@ if (typeof document !== 'undefined') (() => {
     } catch (error) { if (current()) summaryNode.textContent = error.message; }
   }
   const LAYER_PRESETS = {
-    rights: ['country', 'state', 'district', 'block', 'village', 'claim', 'title'],
-    review: ['state', 'district', 'block', 'village', 'claim', 'title', 'forest_area', 'protected_area', 'cadastral_parcel'],
+    rights: ['country', 'state', 'district', 'block', 'village', 'claim', 'title', 'potential_fra_area'],
+    review: ['state', 'district', 'block', 'village', 'claim', 'title', 'potential_fra_area', 'forest_area', 'protected_area', 'cadastral_parcel'],
     planning: ['state', 'district', 'block', 'village', 'claim', 'title', 'asset', 'satellite_imagery', 'water_body', 'groundwater', 'groundwater_stress', 'water_stress', 'infrastructure'],
   };
   document.querySelectorAll('[data-layer-preset]').forEach((button) => button.addEventListener('click', () => { const selected = new Set(LAYER_PRESETS[button.dataset.layerPreset] || []); form.querySelectorAll('input[name="layers"]').forEach((input) => { input.checked = selected.has(input.value); }); form.requestSubmit(); }));

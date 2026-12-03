@@ -171,7 +171,12 @@ def list_jobs(
         statement = statement.where(
             ProcessingJob.requested_by == user.id,
             (ProcessingJob.entity_type != "fra_claim")
-            | ProcessingJob.entity_id.in_(visible_claim_ids(user)),
+            | ProcessingJob.entity_id.in_(visible_claim_ids(user, db)),
+        )
+    elif user.restricted:
+        statement = statement.where(
+            (ProcessingJob.entity_type != "fra_claim")
+            | ProcessingJob.entity_id.in_(visible_claim_ids(user, db)),
         )
     if state:
         statement = statement.where(ProcessingJob.state == state)

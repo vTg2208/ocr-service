@@ -37,13 +37,11 @@ class AssetReviewConflict(RuntimeError):
 
 def _target_geometry(session, *, village_id, claim_id):
     if (village_id is None) == (claim_id is None):
-        raise AssetValidationError("Choose exactly one Tamil Nadu village or FRA claim target.")
+        raise AssetValidationError("Choose exactly one village or FRA claim target.")
     if village_id is not None:
         village = session.get(FRAVillageProfile, village_id)
         if village is None:
             raise AssetValidationError("FRA village profile does not exist.")
-        if village.state_code != "TN":
-            raise AssetValidationError("Asset inference currently supports only Tamil Nadu.")
         return "village", village.id, village.boundary
     claim = session.get(FRAClaim, claim_id)
     if claim is None:

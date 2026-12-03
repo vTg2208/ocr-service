@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.fra_access import claim_for_user, visible_claim_ids
+from app.api.fra_access import claim_for_user, scoped_location, visible_claim_ids
 from app.api.auth import AuthenticatedUser, get_current_user, require_reviewer
 from app.db.fra_completion_models import AssetFeature, ModelVersion, VillageAssetProfile
 from app.db.session import get_db
@@ -158,6 +158,8 @@ def get_assets(
 ):
     if claim_id:
         claim_for_user(db, claim_id, user)
+    elif user.restricted:
+        district, block, village = scoped_location(user, district, block, village)
     try:
         assets = list_assets(
             db,
@@ -165,7 +167,7 @@ def get_assets(
             block=block,
             village=village,
             claim_id=claim_id,
-            visible_claim_ids=visible_claim_ids(user),
+            visible_claim_ids=visible_claim_ids(user, db),
             asset_class=asset_class,
             verification_state=verification_state,
         )

@@ -231,6 +231,73 @@ class LandCoverJourneyTests(unittest.TestCase):
             changed = derive_facts(db,claim,CURRENT_FACT_VERSION,claim.submitted_by,'land-cover-stale')
             self.assertIsNone(fact_values(changed)['water_source_present'])
 
+    def _fra_analysis_with_trees(self, number):
+        with self.factory() as db:
+            owner = db.scalar(select(User).where(User.external_id=='alice'))
+            holder = RightsHolder(display_name='Forest holder', holder_type='individual')
+            db.add(holder); db.flush()
+            claim = FRAClaim(claim_number=number, right_type='CFR', status='submitted', submitted_by=owner.id, rights_holder_id=holder.id)
+            db.add(claim); db.flush()
+            polygon = MultiPolygon([box(78.14,11.66,78.141,11.661)])
+            db.add(FRAGeometryVersion(claim=claim, version=1, geometry=mapping(polygon), source='Test boundary', boundary_quality='estimated', created_by=owner.id))
+            db.commit(); identifier = str(claim.id)
+        analysis = self.alice.post(f'/api/fra/claims/{identifier}/land-cover', json={'start_date':'2026-01-01','end_date':'2026-01-30'}).json()
+        self.process(analysis)
+        with self.factory() as db:
+            row = db.get(LandCoverAnalysis, uuid.UUID(analysis['id']))
+            features = dict(row.features_json); first = features['features'][0]
+            trees = {**first, 'properties': {**first['properties'], 'class_name': 'trees'}}
+            built = {**first, 'properties': {**first['properties'], 'class_name': 'built_area'}}
+            row.features_json = {**features, 'features': [*features['features'], trees, built]}
+            db.commit()
+        return analysis, self.alice.get('/api/land-cover/'+analysis['id']).json()
+
+    def test_reviewer_can_explicitly_confirm_tree_cover_as_forest_cover(self):
+        analysis, detail = self._fra_analysis_with_trees('TN-LC-TREES-1')
+        response = self.staff.post('/api/land-cover/'+analysis['id']+'/review', json={
+            'state':'verified', 'note':'Compared with field report and high-resolution imagery',
+            'expected_revision':detail['revision'], 'confirmed_classes':['trees', 'built_area']})
+        self.assertEqual(response.status_code, 200, response.text)
+        with self.factory() as db:
+            assets = {a.observed_value_json['asset_subtype']: a for a in db.scalars(select(AssetFeature))}
+            self.assertEqual(assets['trees'].asset_class, 'forest_cover')
+            self.assertEqual(assets['trees'].observed_value_json['class_mapping_basis'], 'reviewer_confirmed')
+            self.assertEqual(assets['built_area'].asset_class, 'homestead')
+            self.assertEqual(assets['water'].observed_value_json['class_mapping_basis'], 'automatic')
+
+    def test_tree_cover_stays_unmapped_without_confirmation_and_invalid_confirmation_is_refused(self):
+        analysis, detail = self._fra_analysis_with_trees('TN-LC-TREES-2')
+        refused = self.staff.post('/api/land-cover/'+analysis['id']+'/review', json={
+            'state':'rejected', 'note':'Cloud artefacts', 'expected_revision':detail['revision'], 'confirmed_classes':['trees']})
+        self.assertEqual(refused.status_code, 409)
+        invalid = self.staff.post('/api/land-cover/'+analysis['id']+'/review', json={
+            'state':'verified', 'note':'x', 'expected_revision':detail['revision'], 'confirmed_classes':['water']})
+        self.assertEqual(invalid.status_code, 422)
+        detail = self.alice.get('/api/land-cover/'+analysis['id']).json()
+        accepted = self.staff.post('/api/land-cover/'+analysis['id']+'/review', json={
+            'state':'verified', 'note':'Checked imagery', 'expected_revision':detail['revision']})
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        with self.factory() as db:
+            trees = [a for a in db.scalars(select(AssetFeature)) if a.observed_value_json['asset_subtype'] == 'trees']
+            self.assertEqual([(a.asset_class, a.observed_value_json['class_mapping_basis']) for a in trees],
+                             [('other_asset', 'unmapped_class')])
+
+    def test_batch_queue_and_monitoring_endpoints_are_staff_only_and_changes_follow_case_access(self):
+        analysis, _detail = self._fra_analysis_with_trees('TN-LC-MONITOR-1')
+        claim_id = analysis['target_id']
+        self.assertEqual(self.alice.post('/api/fra/land-cover/batch', json={}).status_code, 403)
+        self.assertEqual(self.alice.get('/api/fra/land-cover/monitoring').status_code, 403)
+        queued = self.staff.post('/api/fra/land-cover/batch', json={'right_types': ['CFR']})
+        self.assertEqual(queued.status_code, 202, queued.text)
+        self.assertIn('batch_id', queued.json())
+        overview = self.staff.get('/api/fra/land-cover/monitoring?right_type=CFR')
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertIn(claim_id, [item['claim_id'] for item in overview.json()['items']])
+        own = self.alice.get(f'/api/fra/claims/{claim_id}/land-cover/changes')
+        self.assertEqual(own.status_code, 200, own.text)
+        self.assertEqual(own.json()['status'], 'insufficient_observations')
+        self.assertEqual(self.staff.post('/api/fra/land-cover/batch', json={'right_types': ['XYZ']}).status_code, 422)
+
     def test_matching_quality_acquisition_is_required(self):
         _, _, analysis, _ = self.request()
         stac=SceneSearch()

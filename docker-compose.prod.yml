@@ -1,0 +1,47 @@
+# Production-shaped overlay.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Requires a `.env.production` file (start from .env.production.example) and a
+# strong POSTGRES_PASSWORD in `.env`. The application refuses to start in
+# production unless OIDC sign-in, malware scanning, Redis and a non-default
+# AUTH_SECRET are configured. Put an HTTPS reverse proxy (your organisation's
+# load balancer, nginx, Caddy, Traefik...) in front of port 8000; session
+# cookies are marked Secure in production and need HTTPS.
+
+x-production-env-files: &production-env-files
+  - path: .env.example
+  - path: .env
+    required: false
+  - path: .env.production
+    required: true
+
+x-production-environment: &production-environment
+  ENVIRONMENT: production
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ocr}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env for production}@db:5432/${POSTGRES_DB:-ocr_land}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  redis:
+    logging: *logging
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env for production}
+    logging: *logging
+  clamav:
+    logging: *logging
+  api:
+    env_file: *production-env-files
+    environment:
+      <<: *production-environment
+    logging: *logging
+  worker:
+    env_file: *production-env-files
+    environment:
+      <<: *production-environment
+    logging: *logging

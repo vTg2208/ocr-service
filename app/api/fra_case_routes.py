@@ -15,7 +15,8 @@ from app.config import get_settings
 from app.db.fra_models import FRAEvidenceItem, GramSabha, RightsHolder
 from app.db.models import Document
 from app.db.session import get_db
-from app.api.fra_access import claim_for_user
+from app.api.fra_access import claim_for_user, scoped_location
+from app.services.jurisdiction import claim_in_scope
 from app.services.audit import record_audit
 from app.services.fra_cases import case_detail, case_summary, list_cases
 from app.services.malware import ClamAVScanner, MalwareDetectedError, MalwareScannerUnavailable
@@ -43,11 +44,13 @@ def get_cases(
     db: Session = Depends(get_db),
 ):
     privileged = user.role in {"reviewer", "admin"}
+    if privileged and user.restricted and district:
+        district, block, village = scoped_location(user, district, block, village)
     items = list_cases(
         db, user_id=user.id, privileged=privileged, status=status,
         right_type=right_type, district=district, block=block, village=village, query=query,
     )
-    return {"items": [case_summary(item) for item in items]}
+    return {"items": [case_summary(item) for item in items if claim_in_scope(item, user)]}
 
 
 @router.get("/cases/{claim_id}")

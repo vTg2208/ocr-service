@@ -215,7 +215,7 @@ if (typeof document !== 'undefined') (() => {
   function renderScope() {
     const values = context();
     const scope = [values.district, values.block, values.village].filter(Boolean);
-    setText('#dashboardScope', scope.length ? `Tamil Nadu · ${scope.join(' · ')}` : 'Tamil Nadu · All available records');
+    setText('#dashboardScope', scope.length ? `India · ${scope.join(' · ')}` : 'India · All available records');
   }
 
   async function load() {
