@@ -71,7 +71,7 @@ class LivePortalTests(unittest.TestCase):
         self.assertEqual(self.alice.get('/api/user/dashboard').json()['plot_workflows'][0]['status'],'draft')
         submission=self.submit(self.alice,plot)
         with self.factory() as db:
-            db.scalar(select(User).where(User.external_id=='reviewer')).role='admin';db.commit()
+            db.scalar(select(User).where(User.display_name=='Reviewer')).role='admin';db.commit()
         self.assertEqual(self.staff.get('/staff-services').status_code,200)
         self.review(submission)
         revised=self.alice.put('/api/user/plots/'+plot['id'],json={'name':'Revised boundary','coordinates':[[78.14,11.66],[78.142,11.66],[78.142,11.661],[78.14,11.661]],'expected_revision':1}).json()
@@ -84,7 +84,16 @@ class LivePortalTests(unittest.TestCase):
 
     def test_cleanup_removes_examples_but_preserves_live_records(self):
         real=self.plot(self.alice);self.review(self.submit(self.alice,real))
-        fake=self.account('synthetic-portal-alice');p=self.plot(fake);self.review(self.submit(fake,p))
+        fake = self.account('synthetic-portal-alice')
+        with self.factory() as db:
+            account = db.scalar(select(User).where(User.display_name == 'Synthetic-Portal-Alice'))
+            account.external_id = 'synthetic-portal-alice'
+            db.commit()
+        self.assertEqual(fake.post('/api/auth/login', json={
+            'email': 'synthetic-portal-alice@example.test', 'password': 'test passphrase 123'
+        }).status_code, 200)
+        p = self.plot(fake)
+        self.review(self.submit(fake, p))
         ticket=fake.post('/api/user/tickets',json={'category':'general','subject':'Example ticket','message':'Fixture message'}).json()
         for synthetic,title in [(True,'Example announcement'),(False,'Real announcement')]:
             self.staff.post('/api/staff/portal/publications',json={'kind':'announcement','title':title,'body':'An update','status':'published','synthetic':synthetic})

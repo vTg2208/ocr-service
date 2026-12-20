@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     pdf_dpi: int = 300
 
     # --- LLM Engine (Groq) ---
+    assistant_mode: Literal["live", "model"] = "live"
+    assistant_api_key: SecretStr = SecretStr("")
+    assistant_base_url: str = "https://api.openai.com/v1"
+    assistant_model: str = ""
+
     llm_api_key: str = ""
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_model_name: str = "openai/gpt-oss-120b"

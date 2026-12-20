@@ -127,7 +127,7 @@ class FRAAtlasTests(unittest.TestCase):
                 import_village_profiles(session, payload, actor_id=admin.id)
             payload = atlas_payload()
             payload["metadata"]["state_code"] = "OD"
-            with self.assertRaisesRegex(AtlasValidationError, "Tamil Nadu"):
+            with self.assertRaisesRegex(AtlasValidationError, "matching state code"):
                 import_village_profiles(session, payload, actor_id=admin.id)
 
     def test_imports_real_soi_village_boundary_with_authoritative_provenance(self):

@@ -39,6 +39,7 @@ from app.api.iot_routes import router as iot_router
 from app.api.admin_jurisdiction_routes import router as admin_jurisdiction_router
 from starlette.middleware.sessions import SessionMiddleware
 from app.api.auth import SESSION_COOKIE, get_current_user
+from app.api.assistant_routes import router as assistant_router
 from app.config import get_settings
 from app.db.session import get_db
 from app.middleware import RequestContextMiddleware
@@ -120,6 +121,7 @@ app.include_router(fra_case_router)
 app.include_router(fra_geospatial_router)
 app.include_router(fra_evidence_router)
 app.include_router(fra_dashboard_router)
+app.include_router(assistant_router)
 
 static_root = Path(__file__).parent / "static"
 app.mount("/static", RevalidatingStaticFiles(directory=static_root), name="static")

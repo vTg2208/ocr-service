@@ -93,7 +93,7 @@ class FRAAtlasAPITests(unittest.TestCase):
 
     def test_atlas_rejects_unsupported_state_and_invalid_layer(self):
         unsupported = self.client.get(
-            "/api/fra/atlas/features?state=Odisha", headers=self.headers()
+            "/api/fra/atlas/features?state=Unknown state", headers=self.headers()
         )
         self.assertEqual(unsupported.status_code, 422)
         self.assertEqual(unsupported.json()["message"]["code"], "unsupported_state")

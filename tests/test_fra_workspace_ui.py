@@ -237,7 +237,7 @@ class FRAWorkspaceUITests(unittest.TestCase):
                 self.assertEqual(client.post("/api/auth/demo-login", json={"access_code": "1234"}).status_code, 200)
                 authenticated = client.get("/fra")
                 self.assertEqual(authenticated.status_code, 200)
-                self.assertIn("Tamil Nadu FRA Platform", authenticated.text)
+                self.assertIn("Forest Rights Platform", authenticated.text)
         finally:
             app.dependency_overrides.clear()
             engine.dispose()

@@ -277,7 +277,7 @@ class LandAPITests(unittest.TestCase):
         self.assertEqual(allowed.status_code, 200)
 
     def test_ui_is_served_with_accessible_workflow_and_explicit_map_container(self):
-        response = self.client.get("/land-mapping")
+        response = self.client.get("/land-mapping", headers=self.headers("admin"))
         self.assertEqual(response.status_code, 200)
         self.assertIn('id="pattaFile"', response.text)
         self.assertIn('id="fieldForm"', response.text)

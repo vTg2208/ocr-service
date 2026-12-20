@@ -107,7 +107,7 @@ class FRAArchiveAPITests(unittest.TestCase):
             headers=self.headers(),
             json={
                 "source_label": "x",
-                "state": "Odisha",
+                "state": "Unknown state",
                 "idempotency_key": "b1",
                 "synthetic": True,
             },

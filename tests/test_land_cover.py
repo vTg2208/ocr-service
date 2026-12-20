@@ -197,7 +197,7 @@ class LandCoverJourneyTests(unittest.TestCase):
 
     def test_fra_analysis_publishes_only_after_review_into_asset_pipeline(self):
         with self.factory() as db:
-            owner = db.scalar(select(User).where(User.external_id=='alice'))
+            owner = db.scalar(select(User).where(User.display_name=='Alice'))
             holder = RightsHolder(display_name='Test holder', holder_type='individual')
             db.add(holder); db.flush()
             claim = FRAClaim(claim_number='TN-LC-1', right_type='IFR', status='submitted', submitted_by=owner.id, rights_holder_id=holder.id)
@@ -233,7 +233,7 @@ class LandCoverJourneyTests(unittest.TestCase):
 
     def _fra_analysis_with_trees(self, number):
         with self.factory() as db:
-            owner = db.scalar(select(User).where(User.external_id=='alice'))
+            owner = db.scalar(select(User).where(User.display_name=='Alice'))
             holder = RightsHolder(display_name='Forest holder', holder_type='individual')
             db.add(holder); db.flush()
             claim = FRAClaim(claim_number=number, right_type='CFR', status='submitted', submitted_by=owner.id, rights_holder_id=holder.id)

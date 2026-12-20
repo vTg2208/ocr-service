@@ -51,7 +51,8 @@ class LandMappingUITests(unittest.TestCase):
     def test_fra_overview_link_sits_in_the_top_bar_outside_the_registry_tabs(self):
         html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
 
-        self.assertIn('class="workspace-link workspace-return" href="/fra">FRA overview</a>', html)
+        self.assertIn('<summary>Workspaces</summary>', html)
+        self.assertIn('<a href="/fra">FRA overview</a>', html)
         tablist = re.search(r'<nav class="workspace-nav".*?>(?P<body>.*?)</nav>', html, re.DOTALL)
         self.assertIsNotNone(tablist)
         self.assertNotIn('href="/fra"', tablist.group("body"))
@@ -69,7 +70,7 @@ class LandMappingUITests(unittest.TestCase):
         self.assertNotIn("Signed access token", html)
         self.assertNotIn("Staff access code", html)
 
-    def test_login_page_supports_accounts_and_staff_code_with_inline_feedback(self):
+    def test_login_page_supports_email_accounts_with_inline_feedback(self):
         html = (LOGIN_ROOT / "index.html").read_text(encoding="utf-8")
         parser = StructureParser()
         parser.feed(html)
@@ -79,7 +80,9 @@ class LandMappingUITests(unittest.TestCase):
         self.assertIn('maxlength="4"', html)
         self.assertTrue({"username", "password", "displayName"}.issubset(parser.ids))
         self.assertIn('data-mode="register"', html)
-        self.assertIn('data-mode="staff"', html)
+        self.assertNotIn('data-mode="staff"', html)
+        self.assertIn('name="email" type="email"', html)
+        self.assertIn('name="phone" type="tel"', html)
         self.assertNotIn("demonstration", html.casefold())
 
     def test_confidence_badge_is_labeled_as_ocr_quality(self):
@@ -140,7 +143,7 @@ class LandMappingUITests(unittest.TestCase):
     def test_brand_name_precedes_each_page_subtitle(self):
         for page, html_path, subtitle in (
             ("mapping", UI_ROOT / "index.html", "Cadastral evidence"),
-            ("login", LOGIN_ROOT / "index.html", "Tamil Nadu Forest Rights"),
+            ("login", LOGIN_ROOT / "index.html", "Forest Rights Portal"),
         ):
             html = html_path.read_text(encoding="utf-8")
             brand = re.search(r'<span class="brand-copy">(?P<body>.*?)</span>', html, re.DOTALL)
@@ -150,11 +153,11 @@ class LandMappingUITests(unittest.TestCase):
                 self.assertIn(subtitle, body)
                 self.assertLess(body.index("AranyaSetu"), body.index(subtitle))
 
-    def test_aranyasetu_pages_load_the_shared_neutral_palette_with_blue_actions(self):
+    def test_aranyasetu_pages_load_the_shared_stone_palette_with_clay_actions(self):
         shared_css = (UI_ROOT.parent / "shared" / "theme.css").read_text(encoding="utf-8")
         self.assertIn("--paper-50: #ffffff;", shared_css)
-        self.assertIn("--ink-900: #20242b;", shared_css)
-        self.assertIn("--accent-700: #3058b8;", shared_css)
+        self.assertIn("--ink-900: #272621;", shared_css)
+        self.assertIn("--accent-700: #814631;", shared_css)
         for page in (UI_ROOT, LOGIN_ROOT):
             with self.subTest(page=page.name):
                 html = (page / "index.html").read_text(encoding="utf-8")

@@ -79,14 +79,14 @@ class OCRAvailabilityTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse(task.done())
                         health = await asyncio.wait_for(client.get('/health'), timeout=1)
                         signup = await asyncio.wait_for(client.post('/api/auth/register', json={
-                            'username': 'concurrent-signup', 'display_name': 'Synthetic User',
+                            'email': 'concurrent-signup@example.test', 'phone': '+919876543210', 'display_name': 'Synthetic User',
                             'password': 'synthetic test passphrase',
                         }), timeout=2)
                         self.assertEqual(health.status_code, 200)
                         self.assertEqual(signup.status_code, 201, signup.text)
                         self.assertFalse(task.done())
                         with factory() as session:
-                            self.assertIsNotNone(session.scalar(select(User).where(User.external_id == 'concurrent-signup')))
+                            self.assertIsNotNone(session.scalar(select(User).where(User.display_name == 'Synthetic User')))
                     finally:
                         release.set()
                         result = await task

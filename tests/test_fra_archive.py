@@ -178,7 +178,7 @@ class FRAArchiveTests(unittest.TestCase):
                 create_import_batch(
                     session,
                     source_label="Unsupported",
-                    state="Odisha",
+                    state="Unknown state",
                     actor_id=staff.id,
                     idempotency_key="unsupported",
                     synthetic=True,

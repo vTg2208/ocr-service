@@ -22,7 +22,7 @@ def test_tamil_nadu_profile_accepts_code_and_canonical_name(identifier):
 
 def test_unsupported_state_is_explicit():
     with pytest.raises(UnsupportedStateError) as error:
-        get_state_profile("Odisha")
+        get_state_profile("Unknown state")
 
     assert error.value.code == "unsupported_state"
-    assert error.value.state == "Odisha"
+    assert error.value.state == "Unknown state"

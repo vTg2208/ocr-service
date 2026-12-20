@@ -32,7 +32,7 @@ class ContactVerificationTests(unittest.TestCase):
         self.assertTrue(self.alice.get('/api/user/dashboard').json()['profile']['email_verified'])
         self.assertEqual(self.verify(challenge).status_code,422)
         with self.factory() as db:
-            user=db.scalar(select(User).where(User.external_id=='alice'));p=db.get(CommunityProfile,user.id);self.assertIsNotNone(p.email_verified_at)
+            user=db.scalar(select(User).where(User.display_name=='Alice'));p=db.get(CommunityProfile,user.id);self.assertIsNotNone(p.email_verified_at)
             otp=db.scalar(select(ContactOTP).where(ContactOTP.user_id==user.id));self.assertNotEqual(otp.code_digest,'123456');self.assertIsNotNone(otp.consumed_at)
         updated=self.save_contacts(email='new@gmail.com');self.assertFalse(updated['email_verified']);self.assertIsNone(updated['email_verified_at']);self.assertIsNone(updated['email_verification_method'])
     def test_wrong_codes_attempt_limit_and_cross_user_denial(self):

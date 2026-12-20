@@ -9,12 +9,12 @@ const FRAAssetsUI = require('../app/static/fra/assets.js');
 const FRAPlannerUI = require('../app/static/fra/planner.js');
 const FRAReportsUI = require('../app/static/fra/reports.js');
 
-test('workspace preserves Tamil Nadu context between sections', () => {
+test('workspace preserves location context between sections', () => {
   const state = FRAWorkspace.reduce(FRAWorkspace.initialState(),
     { type: 'context', value: { district: 'Thanjavur', village: 'Kottur' } });
   const atlas = FRAWorkspace.reduce(state, { type: 'section', value: 'atlas' });
   assert.equal(atlas.context.village, 'Kottur');
-  assert.equal(atlas.context.state, 'TN');
+  assert.equal(atlas.context.state, 'IN');
   assert.equal(atlas.section, 'atlas');
 });
 

@@ -24,7 +24,7 @@ class CommunityWorkflowTests(unittest.TestCase):
         self.clients=[]
         self.alice=self.account('alice');self.bob=self.account('bob');self.staff=self.account('reviewer')
         with self.factory() as db:
-            db.scalar(select(User).where(User.external_id=='reviewer')).role='reviewer';db.commit()
+            db.scalar(select(User).where(User.display_name=='Reviewer')).role='reviewer';db.commit()
         self.temp=tempfile.TemporaryDirectory()
     def clear_limits(self):
         node = app.middleware_stack
@@ -37,7 +37,7 @@ class CommunityWorkflowTests(unittest.TestCase):
         app.dependency_overrides.clear();self.engine.dispose();self.temp.cleanup()
     def account(self,name):
         c=TestClient(app,base_url='https://testserver');self.clients.append(c)
-        r=c.post('/api/auth/register',json={'username':name,'display_name':name.title(),'password':'test passphrase 123'})
+        r=c.post('/api/auth/register',json={'email':name+'@example.test','phone':'+919876543210','display_name':name.title(),'password':'test passphrase 123'})
         self.assertEqual(r.status_code,201,r.text);return c
     def plot(self,c,name='Family plot',offset=0):
         r=c.post('/api/user/plots',json={'name':name,'village':'Salem','coordinates':[[78.14+offset,11.66],[78.141+offset,11.66],[78.141+offset,11.661],[78.14+offset,11.661]]})
@@ -46,11 +46,11 @@ class CommunityWorkflowTests(unittest.TestCase):
         r=c.post(f"/api/user/plots/{p['id']}/submit",json={'expected_revision':p['revision']});self.assertEqual(r.status_code,201,r.text);return r.json()
     def review(self,s,status='approved'):
         r=self.staff.post(f"/api/staff/portal/submissions/{s['id']}/review",json={'status':status,'note':'Checked source and boundary.','expected_revision':s['revision']});self.assertEqual(r.status_code,200,r.text);return r.json()
-    def test_signup_has_dashboard_without_profile_or_plot_and_profile_is_private(self):
+    def test_signup_has_dashboard_with_contact_profile_and_no_plot_and_profile_is_private(self):
         self.assertEqual(self.alice.get('/my-plots').status_code,200)
         d=self.alice.get('/api/user/dashboard').json();self.assertEqual(d['counts']['plots'],0);self.assertIn('profile',d)
         self.assertEqual(self.alice.get('/api/user/atlas').status_code,200)
-        payload={'display_name':'Alice','village':'Salem','livelihood':'Farming','public_label':'North community','community_name':'Community A','phone':'private-phone','share_label':True,'expected_revision':0}
+        payload={'display_name':'Alice','village':'Salem','livelihood':'Farming','public_label':'North community','community_name':'Community A','phone':'private-phone','share_label':True,'expected_revision':1}
         r=self.alice.put('/api/user/profile',json=payload);self.assertEqual(r.status_code,200,r.text)
         self.assertEqual(r.json()['completion_percent'],75)
         self.assertNotIn('private-phone',self.bob.get('/api/user/dashboard').text)
@@ -74,14 +74,14 @@ class CommunityWorkflowTests(unittest.TestCase):
         features=self.bob.get('/api/user/atlas').json()['features'];self.assertEqual(len(features),1);self.assertNotEqual(features[0]['geometry'],shared['features'][0]['geometry'])
         self.assertEqual(self.alice.get('/api/user/dashboard').json()['counts']['approved_plots'],1)
     def test_new_approval_supersedes_pending_revisions_and_consent_can_be_revoked(self):
-        payload={'display_name':'Alice','public_label':'Visible community','share_label':True,'expected_revision':0}
+        payload={'display_name':'Alice','public_label':'Visible community','share_label':True,'expected_revision':1}
         self.alice.put('/api/user/profile',json=payload)
         plot=self.plot(self.alice);old=self.submit(self.alice,plot)
         revised=self.alice.put('/api/user/plots/'+plot['id'],json={'name':'Updated plot','coordinates':[[78.14,11.66],[78.141,11.66],[78.141,11.661],[78.14,11.661]],'expected_revision':1}).json()
         self.review(self.submit(self.alice,revised))
         self.assertEqual(self.alice.get('/api/user/dashboard').json()['counts']['pending_reviews'],0)
         self.assertEqual(self.bob.get('/api/user/atlas').json()['features'][0]['properties']['label'],'Visible community')
-        payload.update(share_label=False,expected_revision=1)
+        payload.update(share_label=False,expected_revision=2)
         self.alice.put('/api/user/profile',json=payload)
         self.assertEqual(self.bob.get('/api/user/atlas').json()['features'][0]['properties']['label'],'Community member')
 
